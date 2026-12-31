@@ -267,6 +267,23 @@ final class DocGenerator
         );
     }
 
+    private function getMethodFilepath(ReflectionMethod $method): ?string
+    {
+        $file = $method->getFileName();
+        if ($file === false) {
+            return null;
+        }
+
+        // Trait methods can come from a dependency outside the documented directories.
+        $root = realpath(PKD_ROOT) . DIRECTORY_SEPARATOR;
+        foreach (self::DIRECTORIES as $directory) {
+            if (str_starts_with($file, $root . $directory . DIRECTORY_SEPARATOR)) {
+                return str_replace('\\', '/', substr($file, strlen($root)));
+            }
+        }
+        return null;
+    }
+
     private function extractMethodDoc(ReflectionMethod $method): MethodDoc
     {
         $docblock = $method->getDocComment() ?: '';
@@ -298,6 +315,7 @@ final class DocGenerator
 
         return new MethodDoc(
             name: $method->getName(),
+            filepath: $this->getMethodFilepath($method),
             summary: $parsed['summary'] ?? '',
             description: $parsed['description'] ?? '',
             parameters: $parameters,
@@ -668,7 +686,7 @@ final class DocGenerator
         if (!empty($publicMethods)) {
             $out .= "### Methods\n\n";
             foreach ($publicMethods as $method) {
-                $out .= $this->renderMethodDoc($method, $doc->filepath, $relativePrefix);
+                $out .= $this->renderMethodDoc($method, $relativePrefix);
             }
         }
 
@@ -676,11 +694,8 @@ final class DocGenerator
         return $out;
     }
 
-    private function renderMethodDoc(
-        MethodDoc $method,
-        string $filepath,
-        string $relativePrefix
-    ): string {
+    private function renderMethodDoc(MethodDoc $method, string $relativePrefix): string
+    {
         // Build line number fragment for GitHub-compatible links
         $lineFragment = '';
         if ($method->startLine > 0) {
@@ -689,8 +704,11 @@ final class DocGenerator
                 : "#L{$method->startLine}";
         }
 
-        // Header: just the method name as a link
-        $out = "#### [`{$method->name}`]({$relativePrefix}/{$filepath}{$lineFragment})\n\n";
+        $title = "`{$method->name}`";
+        if ($method->filepath !== null) {
+            $title = "[{$title}]({$relativePrefix}/{$method->filepath}{$lineFragment})";
+        }
+        $out = "#### {$title}\n\n";
 
         // Modifiers and return type on a single line
         $modifiers = [];
@@ -758,7 +776,7 @@ final class DocGenerator
         }
 
         $output .= "\n## Route Details\n\n";
-        $output .= "Routes are configured in [`config/routes.php`](../config/routes.php) using League\\Route.\n";
+        $output .= "Routes are configured in [`config/routes.php`](../../config/routes.php) using League\\Route.\n";
         $output .= "The `#[Route]` attribute on handler methods is used for documentation purposes.\n";
 
         file_put_contents(self::OUTPUT_DIR . '/routes.md', $output);
@@ -875,6 +893,7 @@ final readonly class MethodDoc
      */
     public function __construct(
         public string $name,
+        public ?string $filepath,
         public string $summary,
         public string $description,
         public array $parameters,
