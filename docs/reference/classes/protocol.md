@@ -557,7 +557,7 @@ static · Returns `string`
 
 ### Methods
 
-#### [`__construct`](../../../src/Protocol/ReplayState.php#L59-L66)
+#### [`__construct`](../../../src/Protocol/ReplayState.php#L60-L67)
 
 Returns `void`
 
@@ -568,7 +568,7 @@ Returns `void`
 - `$logUrl`: `string`
 - `$sourcePeerId`: `?int` = null
 
-#### [`actor`](../../../src/Protocol/ReplayState.php#L71-L74)
+#### [`actor`](../../../src/Protocol/ReplayState.php#L72-L75)
 
 Returns `?array`
 
@@ -576,7 +576,7 @@ Returns `?array`
 
 - `$actor`: `string`
 
-#### [`append`](../../../src/Protocol/ReplayState.php#L99-L152)
+#### [`append`](../../../src/Protocol/ReplayState.php#L100-L153)
 
 Returns `string`
 
@@ -586,7 +586,7 @@ Returns `string`
 
 **Throws:** `BaseJsonException`, `BundleException`, `CryptoException`, `InputException`, `JsonException`, `MLDSAInternalException`, `NotImplementedException`, `ProtocolException`, `SodiumException`
 
-#### [`disclosure`](../../../src/Protocol/ReplayState.php#L233-L263)
+#### [`disclosure`](../../../src/Protocol/ReplayState.php#L234-L264)
 
 static · Returns `array`
 

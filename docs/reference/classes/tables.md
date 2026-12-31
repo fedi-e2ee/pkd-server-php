@@ -681,7 +681,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L476-L484)
+#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L477-L485)
 
 Returns `bool`
 
@@ -689,20 +689,9 @@ Returns `bool`
 
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
 
-**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `DuplicateRevocation`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L502-L510)
-
-Returns `bool`
-
-**Parameters:**
-
-- `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
-- `$outerActor`: `string`
-
-**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
-
-#### [`burnDown`](../../../src/Tables/PublicKeys.php#L890-L898)
+#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L503-L511)
 
 Returns `bool`
 
@@ -713,7 +702,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`fireproof`](../../../src/Tables/PublicKeys.php#L1006-L1014)
+#### [`burnDown`](../../../src/Tables/PublicKeys.php#L891-L899)
 
 Returns `bool`
 
@@ -724,7 +713,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1094-L1102)
+#### [`fireproof`](../../../src/Tables/PublicKeys.php#L1007-L1015)
 
 Returns `bool`
 
@@ -735,7 +724,18 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1182-L1190)
+#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1095-L1103)
+
+Returns `bool`
+
+**Parameters:**
+
+- `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
+- `$outerActor`: `string`
+
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+
+#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1183-L1191)
 
 Returns `bool`
 

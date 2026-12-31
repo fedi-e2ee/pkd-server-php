@@ -3574,7 +3574,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `DependencyException`, `TableException`
 
-#### [`historyView`](../../../src/RequestHandlers/Api/ReplicaInfo.php#L286-L319)
+#### [`historyView`](../../../src/RequestHandlers/Api/ReplicaInfo.php#L286-L320)
 
 Returns `Psr\Http\Message\ResponseInterface`
 

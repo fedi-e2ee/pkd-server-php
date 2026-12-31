@@ -33,7 +33,7 @@ Server configuration parameters
 
 ### Methods
 
-#### [`__construct`](../../../src/Meta/Params.php#L21-L56)
+#### [`__construct`](../../../src/Meta/Params.php#L21-L63)
 
 Returns `void`
 
@@ -52,35 +52,35 @@ These parameters MUST be public and MUST have a default value
 
 **Throws:** `DependencyException`
 
-#### [`getActorUsername`](../../../src/Meta/Params.php#L58-L61)
+#### [`getActorUsername`](../../../src/Meta/Params.php#L65-L68)
 
 Returns `string`
 
-#### [`getBurnDownEnabled`](../../../src/Meta/Params.php#L63-L66)
+#### [`getBurnDownEnabled`](../../../src/Meta/Params.php#L70-L73)
 
 Returns `bool`
 
-#### [`getCacheKey`](../../../src/Meta/Params.php#L68-L71)
+#### [`getCacheKey`](../../../src/Meta/Params.php#L75-L78)
 
 Returns `string`
 
-#### [`getHashFunction`](../../../src/Meta/Params.php#L73-L76)
+#### [`getHashFunction`](../../../src/Meta/Params.php#L80-L83)
 
 Returns `string`
 
-#### [`getHostname`](../../../src/Meta/Params.php#L78-L81)
+#### [`getHostname`](../../../src/Meta/Params.php#L85-L88)
 
 Returns `string`
 
-#### [`getHttpCacheTtl`](../../../src/Meta/Params.php#L83-L86)
+#### [`getHttpCacheTtl`](../../../src/Meta/Params.php#L90-L93)
 
 Returns `int`
 
-#### [`getOtpMaxLife`](../../../src/Meta/Params.php#L88-L91)
+#### [`getOtpMaxLife`](../../../src/Meta/Params.php#L95-L98)
 
 Returns `int`
 
-#### [`getEmptyTreeRoot`](../../../src/Meta/Params.php#L93-L96)
+#### [`getEmptyTreeRoot`](../../../src/Meta/Params.php#L100-L103)
 
 Returns `string`
 
