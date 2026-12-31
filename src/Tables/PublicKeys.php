@@ -463,6 +463,7 @@ class PublicKeys extends Table
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws DuplicateRevocation
      * @throws HPKEException
      * @throws InputException
      * @throws MLDSAInternalException

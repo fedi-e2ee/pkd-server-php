@@ -127,7 +127,7 @@ class ReplicaInfoTest extends TestCase
         if (!($peersTable instanceof Peers)) {
             $this->fail('dependency violation');
         }
-        $peersTable->create(
+        $this->peer = $peersTable->create(
             $this->config->getSigningKeys()->publicKey,
             'source.example',
             false,
@@ -146,7 +146,8 @@ class ReplicaInfoTest extends TestCase
             ->handle(
                 $request->withAttribute(
                     'hash',
-                    $this->config->getParams()->getEmptyTreeRoot())
+                    $this->config->getParams()->getEmptyTreeRoot()
+                )
             );
         $this->view = $this->instantiateHandler(HistoryView::class, $this->config)
             ->handle(
@@ -296,12 +297,8 @@ class ReplicaInfoTest extends TestCase
                 'replica_id',
                 $this->peer->uniqueId
             );
-        $body = json_decode((string)
-            $this->instantiateHandler(
-                ReplicaInfo::class,
-                $this->config
-            )->handle($request)->getBody(),
-            true);
+        $handler = $this->instantiateHandler(ReplicaInfo::class, $this->config);
+        $body = json_decode((string) $handler->handle($request)->getBody(), true);
         $this->assertSame('fedi-e2ee:v1/api/replica-info', $body['!pkd-context']);
         $this->assertIsString($body['time']);
         $base = '/api/replica/' . $this->peer->uniqueId;

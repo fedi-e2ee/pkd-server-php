@@ -2,5 +2,4 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Exceptions;
 
-class DuplicateRevocation extends BaseException
-{}
+class DuplicateRevocation extends BaseException {}

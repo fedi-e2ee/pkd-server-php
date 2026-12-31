@@ -39,7 +39,6 @@ final class ReplayState
 {
     use AuxDataIdTrait;
 
-    /** @var array<string, array<string, mixed>> */
     private const array EMPTY_ACTOR = [
         'keys' => [],
         'aux' => [],
@@ -47,6 +46,8 @@ final class ReplayState
         'revoked-aux' => [],
         'fireproof' => false
     ];
+
+    /** @var array<string, array<string, mixed>> */
     private array $actors = [];
     /** @var array<string, true> */
     private array $revoked = [];

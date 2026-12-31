@@ -35,6 +35,12 @@ class ParamsTest extends TestCase
         $this->assertSame('https://example.org/log', $params->logUrl);
     }
 
+    public function testLogUrlWithPort(): void
+    {
+        $url = 'https://example.org:8443/logs/first:/second';
+        $this->assertSame($url, new Params(logUrl: $url)->logUrl);
+    }
+
     public function testInsecureLogUrl(): void
     {
         $this->expectException(DependencyException::class);

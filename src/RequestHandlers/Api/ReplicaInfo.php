@@ -308,7 +308,8 @@ class ReplicaInfo implements RequestHandlerInterface
             } catch (Throwable) {
                 $message = null;
             }
-            return $this->json([
+            return $this->json(
+                [
                     '!pkd-context' => 'fedi-e2ee:v1/api/history/view',
                     'message' => $message,
                     'witnesses' => $history->witnesses($peer, $root),

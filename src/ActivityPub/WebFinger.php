@@ -160,6 +160,9 @@ class WebFinger
         return $url;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public static function requestOptions(): array
     {
         return [

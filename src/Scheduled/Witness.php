@@ -407,9 +407,9 @@ class Witness
                 '/api/history/cosign/' . self::pathSegment($peer->latestRoot),
                 'history/cosign',
                 [
-					'witness' => $this->config()->getParams()->hostname,
+                    'witness' => $this->config()->getParams()->hostname,
                     'cosigned' => $token,
-				]
+                ]
             );
             if (($reply['success'] ?? null) !== true) {
                 throw new ProtocolException('Peer rejected witness cosignature');
