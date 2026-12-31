@@ -255,11 +255,7 @@ class DefaultRateLimiting implements RateLimitInterface
         $milliseconds = $this->baseDelay << $shift;
         $seconds = (int) floor($milliseconds / 1000);
         $us = ($milliseconds % 1000) * 1000;
-        $interval = DateInterval::createFromDateString($seconds . ' seconds + ' . $us . ' microseconds');
-        if (!($interval instanceof DateInterval)) {
-            throw new DateMalformedIntervalStringException('Invalid interval string');
-        }
-        return $interval;
+        return DateInterval::createFromDateString($seconds . ' seconds + ' . $us . ' microseconds');
     }
 
     /**

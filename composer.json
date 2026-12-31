@@ -20,7 +20,7 @@
     "ext-pdo": "*",
     "ext-json": "*",
     "ext-sodium": "*",
-    "fedi-e2ee/pkd-crypto": "^0.44|1",
+    "fedi-e2ee/pkd-crypto": "dev-spec-updates",
     "fedi-e2ee/pkd-extensions": "^0.2|^1",
     "guzzlehttp/guzzle": "^7",
     "laminas/laminas-diactoros": "^3",
@@ -38,7 +38,8 @@
     "psr/http-message": "^2",
     "psr/simple-cache": "^3",
     "twig/twig": "^3",
-    "ulrichsg/getopt-php": "^4"
+    "ulrichsg/getopt-php": "^4",
+    "ext-curl": "*"
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3.5",
@@ -46,7 +47,7 @@
     "phpstan/phpstan": "^2.1",
     "phpunit/phpunit": "^12",
     "soatok/code-style": ">= 0",
-    "vimeo/psalm": "^6.15"
+    "vimeo/psalm": "^7"
   },
   "config": {
     "allow-plugins": {

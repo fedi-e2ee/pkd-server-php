@@ -8,6 +8,7 @@ $body$ language 'plpgsql';
 
 -- A table with one row so we can lock its state with "SELECT ... FOR UPDATE":
 CREATE TABLE IF NOT EXISTS pkd_merkle_state (
+    singleton INTEGER PRIMARY KEY DEFAULT 1 CHECK (singleton = 1),
     merkle_state TEXT,
     lock_challenge TEXT
 );
@@ -17,18 +18,16 @@ CREATE TABLE IF NOT EXISTS pkd_merkle_leaves (
     merkleleafid BIGSERIAL PRIMARY KEY,
     root TEXT UNIQUE,
     prev_root TEXT NOT NULL UNIQUE, -- encoded Merkle root that this leaf extends; prevents tree forks
+    replay_id CHAR(64) UNIQUE,
     publickeyhash TEXT, -- SHA256 of public key that committed to merkle tree
     contenthash TEXT, -- SHA256 of contents. Not the leaf hash.
     signature TEXT, -- MLDSA-44 signature of contenthash and publickey
-    signature_digest TEXT GENERATED ALWAYS AS (
-        encode(sha256(signature::bytea), 'hex')
-    ) STORED,
     contents TEXT, -- Protocol Message being hashes
     inclusionproof TEXT, -- JSON: encodes a proof of inclusion
     wrappedkeys TEXT NULL, -- Optional: Wrapped symmetric keys
     created TIMESTAMP DEFAULT NOW()
 );
-CREATE UNIQUE INDEX ON pkd_merkle_leaves (publickeyhash, contenthash, signature_digest);
+
 
 -- Transparency Log Witnesses
 CREATE TABLE IF NOT EXISTS pkd_merkle_witnesses (
@@ -65,13 +64,18 @@ CREATE TABLE IF NOT EXISTS pkd_actors (
 CREATE UNIQUE INDEX ON pkd_actors(activitypubid);
 CREATE INDEX ON pkd_actors(activitypubid_idx);
 
+CREATE TABLE IF NOT EXISTS pkd_revoked_keys (
+    identity_hash CHAR(64) PRIMARY KEY,
+    leaf BIGINT NOT NULL REFERENCES pkd_merkle_leaves(merkleleafid)
+);
+
 -- Public Keys
 CREATE TABLE IF NOT EXISTS pkd_actors_publickeys (
     actorpublickeyid BIGSERIAL PRIMARY KEY,
     actorid BIGINT REFERENCES pkd_actors (actorid),
     publickey TEXT, -- Encrypted, client-side
     publickey_idx TEXT, -- Blind index, used for searching
-    publickey_hash TEXT UNIQUE NOT NULL, -- SHA-512 hash to prevent duplicates
+    publickey_hash TEXT NOT NULL, -- SHA-512 hash to prevent duplicates
     wrap_publickey TEXT NULL, -- Wrapped symmetric key for the publickey field
     key_id TEXT NULL, -- Unique, chosen by server
     insertleaf BIGINT REFERENCES pkd_merkle_leaves (merkleleafid),
@@ -237,3 +241,12 @@ DROP TRIGGER IF EXISTS update_pkd_actors_auxdata_modtime ON pkd_actors_auxdata;
 CREATE TRIGGER update_pkd_actors_auxdata_modtime
     BEFORE UPDATE ON pkd_actors_auxdata
     FOR EACH ROW EXECUTE PROCEDURE update_modtime();
+
+CREATE TABLE IF NOT EXISTS pkd_replica_witnesses (
+    peer BIGINT NOT NULL REFERENCES pkd_peers(peerid),
+    root VARCHAR(64) NOT NULL,
+    witness VARCHAR(255) NOT NULL,
+    publickey TEXT NOT NULL,
+    cosignature TEXT NOT NULL,
+    PRIMARY KEY (peer, root, witness)
+);

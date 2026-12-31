@@ -3,17 +3,22 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Traits;
 
 use DateMalformedStringException;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    NotImplementedException
-};
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use FediE2EE\PKD\Crypto\{
+    Protocol\CanonicalJson,
+    Protocol\ProtocolPayload,
     PublicKey,
     UtilTrait
 };
+use FediE2EE\PKD\Crypto\Exceptions\{
+    BundleException,
+    CryptoException,
+    InputException,
+    JsonException,
+    NotImplementedException
+};
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
+    ConcurrentException,
     DependencyException,
     ProtocolException,
     TableException
@@ -22,7 +27,7 @@ use FediE2EE\PKDServer\Tables\{
     Actors,
     PublicKeys
 };
-use JsonException;
+use JsonException as BaseJsonException;
 use ParagonIE\CipherSweet\Exception\{
     ArrayKeyException,
     BlindIndexNotFoundException,
@@ -30,7 +35,7 @@ use ParagonIE\CipherSweet\Exception\{
     CryptoOperationException,
     InvalidCiphertextException
 };
-use ParagonIE\ConstantTime\Base64UrlSafe;
+use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
 use SodiumException;
 use Throwable;
@@ -46,14 +51,16 @@ trait TOTPTrait
      * @param string $secret
      * @param string $otp
      * @param int $windows
+     * @param int|null $time
      * @return ?int
      */
     public static function verifyTOTP(
         #[SensitiveParameter] string $secret,
         #[SensitiveParameter] string $otp,
-        int    $windows = 2
+        int    $windows = 2,
+        ?int $time = null
     ): ?int {
-        $time = time();
+        $time ??= time();
         for ($i = -$windows; $i <= $windows; $i++) {
             $trialTime = $time + ($i * self::TOTP_WINDOW_TIME);
             $expected = self::generateTOTP($secret, $trialTime);
@@ -62,6 +69,34 @@ trait TOTPTrait
             }
         }
         return null;
+    }
+
+    /**
+     * @throws BaseJsonException
+     * @throws CacheException
+     * @throws ConcurrentException
+     * @throws CryptoException
+     * @throws DependencyException
+     * @throws InputException
+     * @throws JsonException
+     * @throws NotImplementedException
+     * @throws SodiumException
+     * @throws TableException
+     * @throws Throwable
+     */
+    private function withTotpLock(callable $operation): ResponseInterface
+    {
+        $db = $this->config()->getDb();
+        $db->beginTransaction();
+        try {
+            $this->merkleStateTable()->lockPosition();
+            $response = $operation();
+            $db->commit();
+            return $response;
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
     }
 
     public static function generateTOTP(
@@ -95,6 +130,7 @@ trait TOTPTrait
      * @param array<string, mixed> $body
      *
      * @throws ArrayKeyException
+     * @throws BaseJsonException
      * @throws BlindIndexNotFoundException
      * @throws CacheException
      * @throws CipherSweetException
@@ -103,8 +139,6 @@ trait TOTPTrait
      * @throws DateMalformedStringException
      * @throws DependencyException
      * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
      * @throws ProtocolException
      * @throws SodiumException
      * @throws TableException
@@ -128,18 +162,8 @@ trait TOTPTrait
                 throw new ProtocolException('Signature is missing');
             }
 
-            $message = self::jsonEncode($body['enrollment'] ?? $body['disenrollment'] ?? $body['rotation']);
-            $toSign = $this->preAuthEncode([
-                '!pkd-context',
-                ($body['!pkd-context'] ?? ''),
-                'action',
-                ($body['action'] ?? ''),
-                'message',
-                $message
-            ]);
-
             try {
-                if ($publicKey->verify(Base64UrlSafe::decodeNoPadding($signature), $toSign)) {
+                if (ProtocolPayload::verifyTotp(self::jsonEncode($body), $publicKey)) {
                     return;
                 }
             } catch (Throwable $ex) {
@@ -156,7 +180,7 @@ trait TOTPTrait
      */
     public function throwIfTimeOutsideWindow(int $currentTime): void
     {
-        $diff = time() - $currentTime;
+        $diff = $this->config()->now() - $currentTime;
         if ($diff >= $this->config()->getParams()->otpMaxLife) {
             throw new ProtocolException('OTP is too stale');
         }
@@ -168,10 +192,11 @@ trait TOTPTrait
     /**
      * @param string $rawBody
      * @param string $subKey
-     * @param string[] $requiredSubFields
-     * @return array{body: array<string, mixed>, sub: array<string, mixed>}
+     * @param list<string> $requiredSubFields
+     * @return array{body: array<string, mixed>, sub: array<string, non-empty-string>}
      *
-     * @throws JsonException
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ProtocolException
      */
     protected function parseTotpBody(
@@ -179,17 +204,34 @@ trait TOTPTrait
         string $subKey,
         array $requiredSubFields,
     ): array {
+        CanonicalJson::object($rawBody);
         $body = self::jsonDecode($rawBody);
         $sub = $body[$subKey] ?? [];
+        $validated = [];
         foreach ($requiredSubFields as $field) {
-            if (empty($sub[$field])) {
+            $value = $sub[$field] ?? null;
+            if (!is_string($value)) {
                 throw new ProtocolException('Missing required fields');
             }
+            if ($value === '') {
+                throw new ProtocolException('Missing required fields');
+            }
+            $validated[$field] = $value;
         }
-        if (empty($body['action']) || empty($body['current-time']) || empty($body['!pkd-context'])) {
+        $timestamp = $body['current-time'] ?? null;
+        if (empty($body['action'])) {
             throw new ProtocolException('Missing required fields');
         }
-        return ['body' => $body, 'sub' => $sub];
+        if (!is_string($timestamp)) {
+            throw new ProtocolException('Missing required fields');
+        }
+        if ((string) (int) $timestamp !== $timestamp) {
+            throw new ProtocolException('Missing required fields');
+        }
+        if (empty($body['!pkd-context'])) {
+            throw new ProtocolException('Missing required fields');
+        }
+        return ['body' => $body, 'sub' => $validated];
     }
 
     /**
@@ -201,6 +243,7 @@ trait TOTPTrait
      * @return string
      *
      * @throws ArrayKeyException
+     * @throws BaseJsonException
      * @throws BlindIndexNotFoundException
      * @throws CacheException
      * @throws CipherSweetException
@@ -209,8 +252,6 @@ trait TOTPTrait
      * @throws DateMalformedStringException
      * @throws DependencyException
      * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
      * @throws ProtocolException
      * @throws SodiumException
      * @throws TableException

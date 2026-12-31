@@ -5,13 +5,13 @@ namespace FediE2EE\PKDServer\RequestHandlers\Api;
 use DateMalformedStringException;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
-    JsonException,
     NotImplementedException
 };
 use FediE2EE\PKDServer\{
     Meta\Route,
     Redirect,
-    Traits\ReqTrait
+    Scheduled\Witness,
+    Traits\SnapshotTrait
 };
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
@@ -20,33 +20,27 @@ use FediE2EE\PKDServer\Exceptions\{
 };
 use FediE2EE\PKDServer\Tables\{
     Peers,
-    ReplicaActors,
-    ReplicaAuxData,
-    ReplicaHistory,
-    ReplicaPublicKeys
+    Records\Peer,
+    ReplicaHistory
 };
-use FediE2EE\PKDServer\Tables\Records\Peer;
 use JsonException as BaseJsonException;
 use Override;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
+use Random\RandomException;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
+use Psr\Http\Message\{
+    ResponseInterface,
+    ServerRequestInterface
 };
 use Psr\Http\Server\RequestHandlerInterface;
-use Psr\Http\Message\{
-    ServerRequestInterface,
-    ResponseInterface
-};
 use SodiumException;
+use Throwable;
 use TypeError;
 use function urlencode;
 
 class ReplicaInfo implements RequestHandlerInterface
 {
-    use ReqTrait;
+    use SnapshotTrait;
 
     /**
      * @throws CacheException
@@ -74,15 +68,18 @@ class ReplicaInfo implements RequestHandlerInterface
     }
 
     /**
+     * @throws BaseJsonException
      * @throws CacheException
      * @throws CryptoException
      * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
      */
-    #[Route("/api/replicas/{replica_id}")]
+    #[Route("/api/replica/{replica_id}")]
     #[Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
@@ -96,297 +93,228 @@ class ReplicaInfo implements RequestHandlerInterface
             '!pkd-context' => 'fedi-e2ee:v1/api/replica-info',
             'time' => $this->time(),
             'replica-urls' => [
-                '/api/replicas/' . $encoded . '/actor/:actor_id',
-                '/api/replicas/' . $encoded . '/actor/:actor_id/keys',
-                '/api/replicas/' . $encoded . '/actor/:actor_id/keys/key/:key_id',
-                '/api/replicas/' . $encoded . '/actor/:actor_id/auxiliary',
-                '/api/replicas/' . $encoded . '/actor/:actor_id/auxiliary/:aux_data_id',
-                '/api/replicas/' . $encoded . '/history',
-                '/api/replicas/' . $encoded . '/history/since/:last_hash',
+                '/api/replica/' . $encoded . '/actor/:actor_id',
+                '/api/replica/' . $encoded . '/actor/:actor_id/keys',
+                '/api/replica/' . $encoded . '/actor/:actor_id/key/:key_id',
+                '/api/replica/' . $encoded . '/actor/:actor_id/auxiliary',
+                '/api/replica/' . $encoded . '/actor/:actor_id/auxiliary/:aux_data_id',
+                '/api/replica/' . $encoded . '/history',
+                '/api/replica/' . $encoded . '/history/since/:last_hash',
+                '/api/replica/' . $encoded . '/history/view/:hash',
             ]
         ]);
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
      * @throws TableException
      */
-    #[Route("/api/replicas/{replica_id}/actor/{actor_id}")]
     public function actor(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $peer = $this->getPeer($request);
-        } catch (TableException $ex) {
-            return $this->error($ex->getMessage(), 404);
-        }
-        $actorId = (string) $request->getAttribute('actor_id');
-
-        /** @var ReplicaActors $replicaActors */
-        $replicaActors = $this->table('ReplicaActors');
-        $actor = $replicaActors->searchForActor($peer->getPrimaryKey(), $actorId);
-        if (!$actor) {
-            return $this->error('Actor not found', 404);
-        }
-
-        $counts = $replicaActors->getCounts($peer->getPrimaryKey(), $actor->getPrimaryKey());
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/replica/actor/info',
-            'actor-id' => $actorId,
-            'count-aux' => $counts['count-aux'],
-            'count-keys' => $counts['count-keys'],
-        ]);
+        return $this->lookup($request, 'info');
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
      * @throws TableException
      */
-    #[Route("/api/replicas/{replica_id}/actor/{actor_id}/keys")]
     public function actorKeys(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $peer = $this->getPeer($request);
-        } catch (TableException $ex) {
-            return $this->error($ex->getMessage(), 404);
-        }
-        $actorId = (string) $request->getAttribute('actor_id');
-
-        /** @var ReplicaActors $replicaActors */
-        $replicaActors = $this->table('ReplicaActors');
-        $actor = $replicaActors->searchForActor($peer->getPrimaryKey(), $actorId);
-        if (!$actor) {
-            return $this->error('Actor not found', 404);
-        }
-
-        /** @var ReplicaPublicKeys $replicaKeys */
-        $replicaKeys = $this->table('ReplicaPublicKeys');
-        $publicKeys = $replicaKeys->getPublicKeysFor($peer->getPrimaryKey(), $actor->getPrimaryKey());
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/replica/actor/get-keys',
-            'actor-id' => $actorId,
-            'public-keys' => $publicKeys,
-        ]);
+        return $this->lookup($request, 'get-keys');
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
      * @throws TableException
      */
-    #[Route("/api/replicas/{replica_id}/actor/{actor_id}/keys/key/{key_id}")]
     public function actorKey(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $peer = $this->getPeer($request);
-        } catch (TableException $ex) {
-            return $this->error($ex->getMessage(), 404);
-        }
-        $actorId = (string) $request->getAttribute('actor_id');
-        $keyId = (string) $request->getAttribute('key_id');
-
-        /** @var ReplicaActors $replicaActors */
-        $replicaActors = $this->table('ReplicaActors');
-        $actor = $replicaActors->searchForActor($peer->getPrimaryKey(), $actorId);
-        if (!$actor) {
-            return $this->error('Actor not found', 404);
-        }
-
-        /** @var ReplicaPublicKeys $replicaKeys */
-        $replicaKeys = $this->table('ReplicaPublicKeys');
-        $publicKey = $replicaKeys->lookup($peer->getPrimaryKey(), $actor->getPrimaryKey(), $keyId);
-        if (empty($publicKey)) {
-            return $this->error('Key not found', 404);
-        }
-
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/replica/actor/get-key',
-            'actor-id' => $actorId,
-            ...$publicKey
-        ]);
+        return $this->lookup($request, 'key-info');
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
      * @throws TableException
      */
-    #[Route("/api/replicas/{replica_id}/actor/{actor_id}/auxiliary")]
     public function actorAuxiliary(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $peer = $this->getPeer($request);
-        } catch (TableException $ex) {
-            return $this->error($ex->getMessage(), 404);
-        }
-        $actorId = (string) $request->getAttribute('actor_id');
-
-        /** @var ReplicaActors $replicaActors */
-        $replicaActors = $this->table('ReplicaActors');
-        $actor = $replicaActors->searchForActor($peer->getPrimaryKey(), $actorId);
-        if (!$actor) {
-            return $this->error('Actor not found', 404);
-        }
-
-        /** @var ReplicaAuxData $replicaAuxData */
-        $replicaAuxData = $this->table('ReplicaAuxData');
-        $auxiliary = $replicaAuxData->getAuxDataForActor($peer->getPrimaryKey(), $actor->getPrimaryKey());
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/replica/actor/list-auxiliary',
-            'actor-id' => $actorId,
-            'auxiliary' => $auxiliary,
-        ]);
+        return $this->lookup($request, 'aux-info');
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
      * @throws TableException
      */
-    #[Route("/api/replicas/{replica_id}/actor/{actor_id}/auxiliary/{aux_data_id}")]
     public function actorAuxiliaryItem(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $peer = $this->getPeer($request);
-        } catch (TableException $ex) {
-            return $this->error($ex->getMessage(), 404);
-        }
-        $actorId = (string) $request->getAttribute('actor_id');
-        $auxId = (string) $request->getAttribute('aux_data_id');
-
-        /** @var ReplicaActors $replicaActors */
-        $replicaActors = $this->table('ReplicaActors');
-        $actor = $replicaActors->searchForActor($peer->getPrimaryKey(), $actorId);
-        if (!$actor) {
-            return $this->error('Actor not found', 404);
-        }
-
-        /** @var ReplicaAuxData $replicaAuxData */
-        $replicaAuxData = $this->table('ReplicaAuxData');
-        $auxDatum = $replicaAuxData->getAuxDataById($peer->getPrimaryKey(), $actor->getPrimaryKey(), $auxId);
-        if (empty($auxDatum)) {
-            return $this->error('Auxiliary data not found', 404);
-        }
-
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/replica/actor/get-auxiliary',
-            'actor-id' => $actorId,
-            ...$auxDatum
-        ]);
+        return $this->lookup($request, 'get-aux');
     }
 
     /**
-     * @throws BaseJsonException
-     * @throws CacheException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
      * @throws TableException
      */
-    #[Route("/api/replicas/{replica_id}/history")]
+    private function lookup(ServerRequestInterface $request, string $operation): ResponseInterface
+    {
+        return $this->snapshot(function () use ($request, $operation) {
+            try {
+                $peer = $this->getPeer($request);
+            } catch (TableException $e) {
+                return $this->error($e->getMessage(), 404);
+            }
+            try {
+                $witness = new Witness($this->config());
+                $state = $witness->replay($peer);
+            } catch (Throwable) {
+                return $this->error('Replica state cannot be verified through this head', 503);
+            }
+            $actorId = (string) $request->getAttribute('actor_id');
+            $actor = $state->actor($actorId);
+            if ($actor === null) {
+                return $this->error('Actor not found', 404);
+            }
+            $result = ['!pkd-context' => 'fedi-e2ee:v1/api/actor/' . $operation, 'actor-id' => $actorId];
+            if ($operation === 'info') {
+                return $this->json(
+                    $result + [
+                        'count-keys' => count($actor['keys']),
+                        'count-aux' => count($actor['aux'])
+                    ]
+                );
+            }
+            $keys = in_array($operation, ['get-keys', 'key-info'], true);
+            $list = in_array($operation, ['get-keys', 'aux-info'], true);
+            try {
+                $hints = $keys && $actor['keys'] ? $witness->keyHints($peer, $actorId) : [];
+            } catch (Throwable) {
+                return $this->error('Source key identifiers unavailable', 503);
+            }
+            $rows = [];
+            $history = new ReplicaHistory($this->config());
+            foreach ($actor[$keys ? 'keys' : 'aux'] as $row) {
+                $row += $history->evidence($peer, $row['record-root']);
+                if ($keys) {
+                    if (!isset($hints[$row['entry']])) {
+                        return $this->error('Source key identifier unavailable for this enrollment', 503);
+                    }
+                    $row['key-id'] = $hints[$row['entry']];
+                }
+                if ($list) {
+                    unset($row['aux-data']);
+                    $rows[] = $row;
+                } elseif (($keys ? $row['key-id'] : $row['aux-id'])
+                    === $request->getAttribute($keys ? 'key_id' : 'aux_data_id')) {
+                    return $this->json($result + $row + ['revoked' => null, 'revoke-root' => null]);
+                }
+            }
+            if (!$list) {
+                return $this->error('Record not found', 404);
+            }
+            return $this->json($result + [
+                'merkle-root' => $peer->latestRoot, 'tree-size' => (string) $peer->tree->getSize(),
+                ($keys ? 'public-keys' : 'auxiliary') => $rows,
+            ]);
+        });
+    }
+
+    /**
+     * @throws DependencyException
+     * @throws TableException
+     */
     public function history(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $peer = $this->getPeer($request);
-        } catch (TableException $ex) {
-            return $this->error($ex->getMessage(), 404);
-        }
-
-        /** @var ReplicaHistory $replicaHistory */
-        $replicaHistory = $this->table('ReplicaHistory');
-        $records = $replicaHistory->getHistory($peer->getPrimaryKey());
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/replica/history',
-            'replica-id' => $peer->uniqueId,
-            'records' => $records,
-        ]);
+        return $this->snapshot(function () use ($request) {
+            try {
+                $peer = $this->getPeer($request);
+            } catch (TableException $e) {
+                return $this->error($e->getMessage(), 404);
+            }
+            $history = new ReplicaHistory($this->config());
+            $last = $history->getHistory($peer->getPrimaryKey(), 1);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/history', 'current-time' => $this->time(),
+                'witnesses' => $history->witnesses($peer, $peer->latestRoot),
+                'created' => $last[0]['created'] ?? '0', 'merkle-root' => $peer->latestRoot,
+                'tree-size' => (string) $peer->tree->getSize(),
+            ]);
+        });
     }
 
     /**
-     * @throws BaseJsonException
-     * @throws CacheException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
      * @throws TableException
      */
-    #[Route("/api/replicas/{replica_id}/history/since/{hash}")]
     public function historySince(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $peer = $this->getPeer($request);
-        } catch (TableException $ex) {
-            return $this->error($ex->getMessage(), 404);
-        }
-        $hash = (string) $request->getAttribute('hash');
+        return $this->snapshot(function () use ($request) {
+            try {
+                $peer = $this->getPeer($request);
+            } catch (TableException $e) {
+                return $this->error($e->getMessage(), 404);
+            }
+            $cursor = (string) $request->getAttribute('hash');
+            $history = new ReplicaHistory($this->config());
+            if ($cursor !== $this->config()->getParams()->getEmptyTreeRoot()) {
+                try {
+                    $history->record($peer, $cursor);
+                } catch (TableException) {
+                    return $this->error('Unknown history cursor', 404);
+                }
+            }
+            $rows = $history->getHistorySince($peer->getPrimaryKey(), $cursor);
+            $witness = new Witness($this->config());
+            foreach ($rows as &$row) {
+                try {
+                    $row['message'] = $witness->disclose($peer, $row);
+                } catch (Throwable) {
+                    $row['message'] = null;
+                }
+                $row['rewrapped-keys'] = null;
+            }
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/history/since',
+                'current-time' => $this->time(),
+                'records' => $rows,
+            ]);
+        });
+    }
 
-        /** @var ReplicaHistory $replicaHistory */
-        $replicaHistory = $this->table('ReplicaHistory');
-        $records = $replicaHistory->getHistorySince($peer->getPrimaryKey(), $hash);
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/replica/history',
-            'replica-id' => $peer->uniqueId,
-            'records' => $records,
-        ]);
+    /**
+     * @throws DependencyException
+     * @throws TableException
+     */
+    public function historyView(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->snapshot(function () use ($request) {
+            try {
+                $peer = $this->getPeer($request);
+                $root = (string) $request->getAttribute('hash');
+                $history = new ReplicaHistory($this->config());
+                if ($root === $this->config()->getParams()->getEmptyTreeRoot()) {
+                    return $this->json([
+                        '!pkd-context' => 'fedi-e2ee:v1/api/history/view',
+                        'tree-size' => '0',
+                        'merkle-root' => $root,
+                        'witnesses' => $history->witnesses($peer, $root)
+                    ]);
+                }
+                $proof = $history->evidence($peer, $root);
+                $record = $history->record($peer, $root);
+            } catch (TableException $e) {
+                return $this->error($e->getMessage(), 404);
+            }
+            try {
+                $message = (new Witness($this->config()))->disclose($peer, $record);
+            } catch (Throwable) {
+                $message = null;
+            }
+            return $this->json([
+                    '!pkd-context' => 'fedi-e2ee:v1/api/history/view',
+                    'message' => $message,
+                    'witnesses' => $history->witnesses($peer, $root),
+                    'rewrapped-keys' => null
+                ] + $proof + $record
+            );
+        });
     }
 }

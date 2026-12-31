@@ -1,5 +1,6 @@
 -- A table with one row so we can lock its state:
 CREATE TABLE IF NOT EXISTS pkd_merkle_state (
+    singleton INTEGER PRIMARY KEY DEFAULT 1 CHECK (singleton = 1),
     merkle_state TEXT,
     lock_challenge TEXT
 );
@@ -9,6 +10,7 @@ CREATE TABLE IF NOT EXISTS pkd_merkle_leaves (
     merkleleafid INTEGER PRIMARY KEY AUTOINCREMENT,
     root TEXT UNIQUE,
     prev_root TEXT NOT NULL UNIQUE, -- encoded Merkle root that this leaf extends; prevents tree forks
+    replay_id CHAR(64) UNIQUE,
     publickeyhash TEXT, -- SHA256 of public key that committed to merkle tree
     contenthash TEXT, -- SHA256 of contents. Not the leaf hash.
     signature TEXT, -- MLDSA-44 signature of contenthash and publickey
@@ -59,6 +61,11 @@ CREATE TABLE IF NOT EXISTS pkd_actors (
 CREATE UNIQUE INDEX IF NOT EXISTS pkd_actors_activitypubid_idx ON pkd_actors(activitypubid);
 CREATE INDEX IF NOT EXISTS pkd_actors_activitypubid_bi_idx ON pkd_actors(activitypubid_idx);
 
+CREATE TABLE IF NOT EXISTS pkd_revoked_keys (
+    identity_hash CHAR(64) PRIMARY KEY,
+    leaf BIGINT NOT NULL REFERENCES pkd_merkle_leaves(merkleleafid)
+);
+
 -- Public Keys
 CREATE TABLE IF NOT EXISTS pkd_actors_publickeys (
     actorpublickeyid INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,7 +73,7 @@ CREATE TABLE IF NOT EXISTS pkd_actors_publickeys (
     keyid TEXT UNIQUE,
     publickey TEXT, -- Encrypted, client-side
     publickey_idx TEXT, -- Blind index, used for searching
-    publickey_hash TEXT UNIQUE NOT NULL, -- SHA-512 hash to prevent duplicates
+    publickey_hash TEXT NOT NULL, -- SHA-512 hash to prevent duplicates
     wrap_publickey TEXT NULL, -- Wrapped symmetric key for the publickey field
     key_id TEXT NULL, -- Unique, chosen by server
     insertleaf INTEGER,
@@ -258,3 +265,12 @@ CREATE TRIGGER IF NOT EXISTS update_pkd_actors_auxdata_modtime
 BEGIN
     UPDATE pkd_actors_auxdata SET modified = CURRENT_TIMESTAMP WHERE actorauxdataid = OLD.actorauxdataid;
 END;
+
+CREATE TABLE IF NOT EXISTS pkd_replica_witnesses (
+    peer BIGINT NOT NULL REFERENCES pkd_peers(peerid),
+    root VARCHAR(64) NOT NULL,
+    witness VARCHAR(255) NOT NULL,
+    publickey TEXT NOT NULL,
+    cosignature TEXT NOT NULL,
+    PRIMARY KEY (peer, root, witness)
+);

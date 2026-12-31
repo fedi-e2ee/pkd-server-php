@@ -2,9 +2,14 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Config;
 
-use FediE2EE\PKD\Crypto\SecretKey;
-use FediE2EE\PKDServer\Dependency\SigningKeys;
-use FediE2EE\PKDServer\Exceptions\DependencyException;
+use FediE2EE\PKD\Crypto\{
+    PublicKey,
+    SecretKey
+};
+use FediE2EE\PKDServer\{
+    Dependency\SigningKeys,
+    Exceptions\DependencyException
+};
 use ParagonIE\ConstantTime\Base64UrlSafe;
 
 /* Defer to local config (if applicable) */
@@ -26,7 +31,7 @@ if (file_exists(__DIR__ . '/signing.json')) {
         $json['alg'] ?? 'ml-dsa-44',
     );
     $publicKey = $secretKey->getPublicKey();
-    if (!hash_equals($publicKey->toString(), $json['public-key'])) {
+    if (!hash_equals($publicKey->toString(), PublicKey::fromString($json['public-key'])->toString())) {
         throw new DependencyException('Invalid ML-DSA-44 keypair: public key mismatch');
     }
 } else {

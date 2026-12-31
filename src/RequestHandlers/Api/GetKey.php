@@ -13,13 +13,16 @@ use FediE2EE\PKDServer\{
     Exceptions\DependencyException,
     Exceptions\TableException,
     Meta\Route,
+    Protocol\Payload,
     Redirect,
-    Traits\ReqTrait
+    Traits\SnapshotTrait
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
+    MerkleState,
     PublicKeys
 };
+use FediE2EE\PKD\Crypto\PublicKey;
 use JsonException as BaseJsonException;
 use Override;
 use ParagonIE\CipherSweet\Exception\{
@@ -41,7 +44,7 @@ use function is_null, urlencode;
 
 class GetKey implements RequestHandlerInterface
 {
-    use ReqTrait;
+    use SnapshotTrait;
 
     protected Actors $actorsTable;
     protected PublicKeys $publicKeysTable;
@@ -106,20 +109,28 @@ class GetKey implements RequestHandlerInterface
             return (new Redirect('/api/actor/' . urlencode($actorID) . '/keys'))->respond();
         }
 
-        // Ensure actor exists
-        $actor = $this->actorsTable->searchForActor($actorID);
-        if (is_null($actor)) {
-            return $this->error('Actor not found', 404);
-        }
+        return $this->snapshot(function () use ($actorID, $keyID) {
+            /** @var MerkleState $log */
+            $log = $this->table('MerkleState');
+            $tree = $log->tree();
+            // Ensure actor exists
+            $actor = $this->actorsTable->searchForActor($actorID);
+            if (is_null($actor)) {
+                return $this->error('Actor not found', 404);
+            }
 
-        // Lookup the public key
-        $pk = $this->publicKeysTable->lookup($actor->getPrimaryKey(), $keyID);
-        if (empty($pk)) {
-            // Redirect to keys list
-            return (new Redirect('/api/actor/' . urlencode($actorID) . '/keys'))->respond();
-        }
-        $pk['!pkd-context'] = 'fedi-e2ee:v1/api/actor/key-info';
-        $pk['actor-id'] = $actorID;
-        return $this->json($pk);
+            // Lookup the public key
+            $pk = $this->publicKeysTable->lookup($actor->getPrimaryKey(), $keyID);
+            if (empty($pk)) {
+                // Redirect to keys list
+                return (new Redirect('/api/actor/' . urlencode($actorID) . '/keys'))->respond();
+            }
+            $pk['!pkd-context'] = 'fedi-e2ee:v1/api/actor/key-info';
+            $pk['actor-id'] = $actorID;
+            $pk['public-key'] = Payload::wireKey(
+                PublicKey::fromString($pk['public-key'])
+            );
+            return $this->json($log->proof($pk['merkle-root'], $tree) + $pk);
+        });
     }
 }

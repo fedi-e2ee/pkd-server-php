@@ -11,6 +11,8 @@ use function filter_var;
  */
 readonly class Params
 {
+    public string $logUrl;
+
     /**
      * These parameters MUST be public and MUST have a default value
      *
@@ -24,8 +26,16 @@ readonly class Params
         public string $cacheKey = '',
         public int $httpCacheTtl = 60,
         public bool $serverAllowsBurnDown = true,
+        ?string $logUrl = null,
     ) {
-        if (!Tree::isHashFunctionAllowed($this->hashAlgo)) {
+        $this->logUrl = $logUrl ?? 'https://' . $hostname;
+        if (!str_starts_with($this->logUrl, 'https://')) {
+            throw new DependencyException('Expected a canonical HTTPS log URL');
+        }
+        if (!filter_var($this->logUrl, FILTER_VALIDATE_URL)) {
+            throw new DependencyException('Expected a canonical HTTPS log URL');
+        }
+        if ($this->hashAlgo !== 'sha256') {
             throw new DependencyException('Disallowed hash algorithm');
         }
         if ($this->otpMaxLife < 2) {

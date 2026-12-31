@@ -3,8 +3,10 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\Traits;
 
 use FediE2EE\PKDServer\Exceptions\ProtocolException;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
-use FediE2EE\PKDServer\Traits\TOTPTrait;
+use FediE2EE\PKDServer\Traits\{
+    ConfigTrait,
+    TOTPTrait
+};
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 

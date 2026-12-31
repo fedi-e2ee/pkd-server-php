@@ -18,8 +18,10 @@ use FediE2EE\PKDServer\Exceptions\{
     ProtocolException
 };
 use JsonException;
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
-use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
 use FediE2EE\PKDServer\{
     Protocol,
     ServerConfig
@@ -96,7 +98,7 @@ class ASQueue
                 }
             } catch (Throwable $ex) {
                 $this->config()->getLogger()->error($ex->getMessage());
-                echo $ex->getMessage(), PHP_EOL;
+                fwrite(STDERR, $ex->getMessage() . PHP_EOL);
             }
 
             // Update the database to mark this field as processed and whether it was successful.
@@ -203,7 +205,7 @@ class ASQueue
         $actorInbox = $this->webFinger->getInboxUrl($actor);
 
         $request = $this->buildSignedPost($actorInbox, $encoded);
-        $this->http->send($request);
+        $this->http->send($request, WebFinger::requestOptions());
     }
 
     /**

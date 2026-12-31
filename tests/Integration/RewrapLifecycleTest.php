@@ -2,43 +2,46 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\Integration;
 
-use DateMalformedStringException;
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException,
-    ParserException
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    Revocation,
+    SecretKey,
+    SymmetricKey
 };
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\AddKey,
     Handler,
     HPKEAdapter
 };
-use FediE2EE\PKD\Crypto\{
-    SecretKey,
-    SymmetricKey
-};
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    TableException
-};
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
-    Dependency\WrappedEncryptedRow,
     Math,
     Meta\Params,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
+    Scheduled\Witness,
     ServerConfig,
     Table,
     TableCache,
+    Tests\HttpTestTrait,
     Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\Dependency\{
+    InjectConfigStrategy,
+    SigningKeys,
+    WrappedEncryptedRow
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    ReplayState,
+    RewrapConfig
+};
+use FediE2EE\PKDServer\RequestHandlers\Api\{
+    History,
+    HistorySince,
+    HistoryView,
+    ListKeys
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -56,26 +59,16 @@ use FediE2EE\PKDServer\Tables\Records\{
     ActorKey,
     MerkleLeaf,
     Peer as PeerRecord,
-    Peer,
     ReplicaLeaf
 };
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    HistorySince,
-    HistoryView
-};
-use FediE2EE\PKDServer\Scheduled\Witness;
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
 use GuzzleHttp\Psr7\Response;
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\HPKE\HPKEException;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(HistorySince::class)]
 #[CoversClass(HistoryView::class)]
@@ -105,11 +98,19 @@ use SodiumException;
 #[UsesClass(WebFinger::class)]
 #[UsesClass(Math::class)]
 #[UsesClass(WrappedEncryptedRow::class)]
+#[UsesClass(History::class)]
+#[UsesClass(InjectConfigStrategy::class)]
+#[UsesClass(ListKeys::class)]
+#[UsesClass(ReplayState::class)]
+#[UsesClass(SigningKeys::class)]
 class RewrapLifecycleTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
+    /**
+     * @throws Throwable
+     */
     public function setUp(): void
     {
         $this->config = $this->getConfig();
@@ -118,20 +119,7 @@ class RewrapLifecycleTest extends TestCase
     }
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testRewrapLifecycle(): void
     {
@@ -143,6 +131,10 @@ class RewrapLifecycleTest extends TestCase
         /** @var Peers $peersTable */
         $peersTable = $this->table('Peers');
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $rewrapConfig = RewrapConfig::from($serverHpke->cs, $serverHpke->encapsKey);
 
         $peer = $peersTable->create(
@@ -169,7 +161,7 @@ class RewrapLifecycleTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRootBefore = $merkleState->getLatestRoot();
+        $latestRootBefore = Table::FIRST_MESSAGE_ROOT;
 
         $handler = new Handler();
         $addKey = new AddKey($canonical, $keypair->getPublicKey());
@@ -180,7 +172,7 @@ class RewrapLifecycleTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRootBefore);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 
@@ -201,11 +193,9 @@ class RewrapLifecycleTest extends TestCase
         );
 
         // 4. Verify history/since
-        $sinceHandler = new HistorySince();
-        $this->assertTrue($sinceHandler->clearCache());
-        $requestSince = $this->makeGetRequest('/api/history/since/' . urlencode($latestRootBefore))
-            ->withAttribute('hash', $latestRootBefore);
-        $responseSince = $sinceHandler->handle($requestSince);
+        $latestRootBefore = $config->getParams()->getEmptyTreeRoot();
+        $requestSince = $this->makeGetRequest('/api/history/since/' . rawurlencode($latestRootBefore));
+        $responseSince = $this->dispatchRequest($requestSince);
         $this->assertEquals(200, $responseSince->getStatusCode());
         $bodySince = json_decode($responseSince->getBody()->getContents(), true);
 
@@ -224,10 +214,11 @@ class RewrapLifecycleTest extends TestCase
         $this->assertTrue($found, 'Record not found in history/since');
 
         // 5. Verify history/view
-        $viewHandler = new HistoryView();
-        $requestView = $this->makeGetRequest('/api/history/view/' . urlencode($latestRootAfter))
-            ->withAttribute('hash', $latestRootAfter);
-        $responseView = $viewHandler->handle($requestView);
+        $requestView = $this->makeGetRequest('/api/history/view/' . rawurlencode($latestRootAfter));
+        $responseView = $this->dispatchRequest($requestView);
+        $keys = $this->dispatchRequest($this->makeGetRequest('/api/actor/' . rawurlencode($canonical) . '/keys'));
+        $this->assertSame(200, $keys->getStatusCode());
+        $this->assertSame($canonical, json_decode((string) $keys->getBody(), true)['actor-id']);
         $this->assertEquals(200, $responseView->getStatusCode());
         $bodyView = json_decode($responseView->getBody()->getContents(), true);
 
@@ -245,38 +236,23 @@ class RewrapLifecycleTest extends TestCase
         // 7. Run Witness task
         $this->assertNotInTransaction();
 
-        // Mock the usual Witness scheduled task:
-        $witness = new class($config, $bodySince) extends Witness {
-            public function __construct($config, private array $bodySince)
-            {
-                parent::__construct($config);
-            }
-
-            public function getHashesSince(Peer $peer): array
-            {
-                return $this->bodySince;
-            }
-
-            protected function cosign(Peer $peer, string $cosigned, string $expectedMerkleRoot): bool
-            {
-                return true;
-            }
-
-            public function run(): void
-            {
-                /** @var Peers $peersTable */
-                $peersTable = $this->table('Peers');
-                foreach ($peersTable->listAll() as $peer) {
-                    $this->witnessFor($peer);
-                }
-            }
+        $head = $this->instantiateHandler(History::class, $config)
+            ->handle($this->makeGetRequest('/api/history'));
+        $fetchPage = function ($request, array $options) use ($protocol, $keypair) {
+            $this->assertNotInTransaction();
+            $this->assertGreaterThan(0, $options['timeout']);
+            $this->assertGreaterThan(0, $options['connect_timeout']);
+            // Advance the source after the advertised head and before the witness gets its page.
+            $protocol->revokeKeyThirdParty(json_encode([
+                'action' => 'RevokeKeyThirdParty',
+                'revocation-token' => (new Revocation())->revokeThirdParty($keypair),
+            ], JSON_THROW_ON_ERROR));
+            return $this->dispatchRequest($this->makeGetRequest($request->getUri()->getPath()));
         };
-
+        $witness = new Witness($config, $this->getMockClient([$head, $fetchPage]));
         $witness->run();
+        $this->assertSame(2, $merkleState->tree()->getSize());
 
-        // 8. Verify replication occurred
-        /** @var ReplicaHistory $replicaHistory */
-        $replicaHistory = $this->table('ReplicaHistory');
         $replicatedLeaves = $db->run(
             "SELECT * FROM pkd_replica_history WHERE peer = ?",
             $peer->getPrimaryKey()

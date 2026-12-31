@@ -2,17 +2,23 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\ActivityPub;
 
-use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
-use FediE2EE\PKD\Crypto\PublicKey;
-use FediE2EE\PKDServer\ActivityPub\WebFinger;
-use FediE2EE\PKDServer\AppCache;
-use FediE2EE\PKDServer\Exceptions\DependencyException;
-use FediE2EE\PKDServer\RequestHandlers\ActivityPub\UserPage;
-use FediE2EE\PKDServer\ServerConfig;
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
+use FediE2EE\PKD\Crypto\{
+    Exceptions\CryptoException,
+    PublicKey
+};
+use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
+    AppCache,
+    Exceptions\DependencyException,
+    RequestHandlers\ActivityPub\UserPage,
+    ServerConfig,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
+use PHPUnit\Framework\Attributes\{
+    CoversClass,
+    UsesClass
+};
 use PHPUnit\Framework\TestCase;
 use ReflectionException;
 
@@ -50,6 +56,13 @@ class UserPageTest extends TestCase
         $actorUrl = 'https://' . $params->hostname . '/users/' . $params->actorUsername;
 
         $this->assertSame($actorUrl, $body['id']);
+        $this->assertSame(
+            [
+                'https://www.w3.org/ns/activitystreams',
+                'https://w3id.org/security/v1',
+            ],
+            $body['@context']
+        );
         $this->assertSame('Service', $body['type']);
         $this->assertSame($params->actorUsername, $body['preferredUsername']);
         $this->assertSame($actorUrl . '/inbox', $body['inbox']);
@@ -67,6 +80,7 @@ class UserPageTest extends TestCase
         $this->assertArrayHasKey('publicKeyPem', $body['publicKey']);
 
         $configured = $config->getSigningKeys()->publicKey;
+        $this->assertSame($configured->toMultibase(), $am['publicKeyMultibase']);
         $fromPem = PublicKey::importPem($body['publicKey']['publicKeyPem'], $configured->getAlgo());
         $this->assertSame($configured->toString(), $fromPem->toString());
     }

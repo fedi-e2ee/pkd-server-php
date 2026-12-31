@@ -2,47 +2,55 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\ActivityPub;
 
+use FediE2EE\PKD\Crypto\SecretKey;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
-    NotImplementedException,
-    NetworkException
+    NetworkException,
+    NotImplementedException
 };
-use FediE2EE\PKD\Crypto\SecretKey;
-use FediE2EE\PKDServer\ActivityPub\WebFinger;
+use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
+    AppCache,
+    ServerConfig,
+    Tests\HttpTestTrait
+};
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
     DependencyException,
     FetchException
 };
-use FediE2EE\PKDServer\AppCache;
-use FediE2EE\PKDServer\ServerConfig;
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
 use GuzzleHttp\{
     Client,
-    Exception\ClientException,
-    Exception\GuzzleException,
-    Exception\RequestException,
-    Exception\ServerException,
     Handler\MockHandler,
     HandlerStack,
     Middleware,
     Psr7\Request,
-    Psr7\Response};
+    Psr7\Response
+};
+use GuzzleHttp\Exception\{
+    ClientException,
+    GuzzleException,
+    RequestException,
+    ServerException
+};
 use ParagonIE\Certainty\{
     Exception\CertaintyException,
     Fetch
 };
 use PHPUnit\Framework\{
-    Attributes\CoversClass,
-    Attributes\DataProvider,
-    Attributes\UsesClass,
     MockObject\Exception,
     TestCase
+};
+use PHPUnit\Framework\Attributes\{
+    CoversClass,
+    DataProvider,
+    UsesClass
 };
 use Psr\SimpleCache\InvalidArgumentException;
 use ReflectionMethod;
 use ReflectionProperty;
 use SodiumException;
+use Throwable;
 
 #[CoversClass(WebFinger::class)]
 #[UsesClass(AppCache::class)]
@@ -60,22 +68,79 @@ class WebFingerTest extends TestCase
         }
     }
 
+    /**
+     * @throws Throwable
+     */
+    public function testCanonicalizeDirectUrlsWithoutNetwork(): void
+    {
+        $webFinger = new WebFinger($this->getConfig(), $this->getMockClient());
+        $actor = 'https://example.com/users/alice';
+        $this->assertSame($actor, $webFinger->canonicalize($actor));
+        $this->assertSame($actor, $webFinger->canonicalize('http://example.com/users/alice'));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testCanonicalizeRequiresActivityPubSelfLink(): void
+    {
+        $client = $this->getMockClient([
+            new Response(200, [], json_encode(['links' => [
+                ['rel' => 'self', 'type' => 'text/html', 'href' => 'https://example.com/home'],
+                ['rel' => 'other', 'type' => 'application/activity+json', 'href' => 'https://example.com/other'],
+            ]]))
+        ]);
+        $webFinger = new WebFinger($this->getConfig(), $client);
+        $this->expectException(NetworkException::class);
+        $this->expectExceptionMessage('Could not lookup alice@example.com');
+        $webFinger->canonicalize('alice@example.com');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRejectsMalformedWebFingerHost(): void
+    {
+        $webFinger = new WebFinger($this->getConfig(), $this->getMockClient());
+        $this->expectException(NetworkException::class);
+        $this->expectExceptionMessage('Invalid WebFinger host');
+        $webFinger->fetch('alice@example.com@other.example');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testFederationRequestOptions(): void
+    {
+        $options = WebFinger::requestOptions();
+        $this->assertFalse($options['allow_redirects']);
+        $this->assertSame('', $options['proxy']);
+        $check = $options['curl'][CURLOPT_PREREQFUNCTION];
+        $handle = curl_init();
+        $this->assertSame(CURL_PREREQFUNC_ABORT, $check($handle, '127.0.0.1'));
+        $this->assertSame(CURL_PREREQFUNC_ABORT, $check($handle, '::1'));
+        $this->assertSame(CURL_PREREQFUNC_ABORT, $check($handle, '10.0.0.1'));
+        $this->assertSame(CURL_PREREQFUNC_OK, $check($handle, '1.1.1.1'));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRejectsInsecureInbox(): void
+    {
+        $client = $this->getMockClient([
+            new Response(200, [], '{"inbox":"http://example.com/inbox"}')
+        ]);
+        $webFinger = new WebFinger($this->getConfig(), $client);
+        $this->expectException(NetworkException::class);
+        $webFinger->getInboxUrl('https://example.com/users/alice');
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testConstructorDefaults(): void
     {
-        // To prevent network calls for CA bundle
-        $tmpDir = dirname(__DIR__, 2) . '/tmp';
-        if (!is_dir($tmpDir)) {
-            mkdir($tmpDir, 0777, true);
-        }
-        file_put_contents(
-            $tmpDir . '/certainty-latest.json',
-            json_encode(['latest' => '2022-12-31'])
-        );
-        file_put_contents(
-            $tmpDir . '/certainty-2022-12-31.json',
-            json_encode(['data' => ['test']])
-        );
-
         $webFinger = new WebFinger($this->getConfig());
 
         $fetchProp = new ReflectionProperty(WebFinger::class, 'fetch');
@@ -87,9 +152,7 @@ class WebFingerTest extends TestCase
 
     /**
      * @return void
-     * @throws CertaintyException
-     * @throws SodiumException
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testConstructorWithClient(): void
     {
@@ -101,11 +164,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws Exception
-     * @throws SodiumException
-     * @throws CacheException
+     * @throws Throwable
      */
     public function testClearCaches(): void
     {
@@ -127,9 +186,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testCacheTTLValues(): void
     {
@@ -157,6 +214,9 @@ class WebFingerTest extends TestCase
         );
     }
 
+    /**
+     * @throws Throwable
+     */
     public function testExceptionCodes(): void
     {
         $mockHttp = $this->getMockClient([
@@ -182,12 +242,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws Exception
-     * @throws GuzzleException
-     * @throws NetworkException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testCanonicalizeCache(): void
     {
@@ -198,7 +253,7 @@ class WebFingerTest extends TestCase
             ->willReturn(new Response(
                 200,
                 ['Content-Type' => 'application/json'],
-                '{"subject":"https://example.com/users/alice","links":[{"rel":"self","href":"https://example.com/users/alice"}]}'
+                '{"subject":"https://example.com/users/alice","links":[{"rel":"self","type":"application/activity+json","href":"https://example.com/users/alice"}]}'
             ));
 
         // 2. Instantiate WebFinger with the mock client
@@ -229,12 +284,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testGetPublicKeyMultibase(): void
     {
@@ -242,18 +292,11 @@ class WebFingerTest extends TestCase
         $pk = $sk->getPublicKey();
 
         $mockHttp = $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => 'https://example.com/users/alice'
-                    ]
-                ]
-            ])),
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
+                'id' => 'https://example.com/users/alice',
                 'assertionMethod' => [
                     [
+                        'controller' => 'https://example.com/users/alice',
                         'publicKeyMultibase' => $pk->toMultibase()
                     ]
                 ]
@@ -264,11 +307,11 @@ class WebFingerTest extends TestCase
         $this->assertSame($pk->toString(), $fetchedPk->toString());
     }
 
+    /**
+     * @throws Throwable
+     */
     public function testGetPublicKeyNoSelf(): void
     {
-        $sk = SecretKey::generate();
-        $pk = $sk->getPublicKey();
-
         $mockHttp = $this->getMockClient([
             new Response(200, ['Content-Type' => 'application/json'], json_encode([
                 'links' => [
@@ -287,26 +330,18 @@ class WebFingerTest extends TestCase
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
         $webFinger->clearCaches();
         $this->expectException(FetchException::class);
-        $this->expectExceptionMessage('No valid self href found for https://example.com/users/alicenoself');
+        $this->expectExceptionMessage('Actor document ID mismatch');
         $webFinger->getPublicKey('https://example.com/users/alicenoself');
     }
 
+    /**
+     * @throws Throwable
+     */
     public function testGetPublicKeyEmpty(): void
     {
-        $sk = SecretKey::generate();
-        $pk = $sk->getPublicKey();
-
         $mockHttp = $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => 'https://example.com/users/alice'
-                    ]
-                ]
-            ])),
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
+                'id' => 'https://example.com/users/alice',
                 'assertionMethod' => [
                 ]
             ]))
@@ -318,28 +353,16 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws InvalidArgumentException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testGetPublicKeyInvalidBecauseRsa(): void
     {
         $mockHttp = $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => 'https://example.com/users/alice'
-                    ]
-                ]
-            ])),
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
+                'id' => 'https://example.com/users/alice',
                 'assertionMethod' => [
                     [
+                        'controller' => 'https://example.com/users/alice',
                         'publicKeyMultibase' =>
                             "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyaTgTt53ph3p5GHgwoGW\nwz5hRfWXSQA08NCOwe0FEgALWos9GCjNFCd723nCHxBtN1qd74MSh/uN88JPIbwx\nKheDp4kxo4YMN5trPaF0e9G6Bj1N02HnanxFLW+gmLbgYO/SZYfWF/M8yLBcu5Y1\nOt0ZxDDDXS9wIQTtBE0ne3YbxgZJAZTU5XqyQ1DxdzYyC5lF6yBaR5UQtCYTnXAA\npVRuUI2Sd6L1E2vl9bSBumZ5IpNxkRnAwIMjeTJB/0AIELh0mE5vwdihOCbdV6al\nUyhKC1+1w/FW6HWcp/JG1kKC8DPIidZ78Bbqv9YFzkAbNni5eSBOsXVBKG78Zsc8\nowIDAQAB\n-----END PUBLIC KEY-----"
                     ]
@@ -353,12 +376,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testGetPublicKeyPem(): void
     {
@@ -366,17 +384,10 @@ class WebFingerTest extends TestCase
         $pk = $sk->getPublicKey();
 
         $mockHttp = $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => 'https://example.com/users/alice'
-                    ]
-                ]
-            ])),
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
+                'id' => 'https://example.com/users/alice',
                 'publicKey' => [
+                    'owner' => 'https://example.com/users/alice',
                     'publicKeyPem' => $pk->encodePem()
                 ]
             ]))
@@ -387,11 +398,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testWebfingerNetworkError(): void
     {
@@ -399,16 +406,12 @@ class WebFingerTest extends TestCase
             new Response(500)
         ]);
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
-        $this->expectException(FetchException::class);
-        $webFinger->getPublicKey('https://example.com/users/alice');
+        $this->expectException(ServerException::class);
+        $webFinger->fetch('alice@example.com');
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testWebfingerInvalidJson(): void
     {
@@ -416,86 +419,56 @@ class WebFingerTest extends TestCase
             new Response(200, ['Content-Type' => 'application/json'], 'not json')
         ]);
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
-        $this->expectException(FetchException::class);
-        $webFinger->getPublicKey('https://example.com/users/alice');
+        $this->expectException(NetworkException::class);
+        $webFinger->fetch('alice@example.com');
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testActivityPubNetworkError(): void
     {
+        $actor = 'https://example.com/users/alice';
         $mockHttp = $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => 'https://example.com/users/alice'
-                    ]
-                ]
-            ])),
             new Response(500)
         ]);
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
         $this->expectException(FetchException::class);
-        $webFinger->getPublicKey('https://example.com/users/alice');
+        $this->expectExceptionMessage('Could not fetch ActivityPub data for ' . $actor);
+        $webFinger->getPublicKey($actor);
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testActivityPubInvalidJson(): void
     {
+        $actor = 'https://example.com/users/alice';
         $mockHttp = $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => 'https://example.com/users/alice'
-                    ]
-                ]
-            ])),
             new Response(200, ['Content-Type' => 'application/activity+json'], 'not json')
         ]);
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
         $this->expectException(FetchException::class);
-        $webFinger->getPublicKey('https://example.com/users/alice');
+        $this->expectExceptionMessage('Could not parse ActivityPub data for ' . $actor);
+        $webFinger->getPublicKey($actor);
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testNoPublicKey(): void
     {
+        $actor = 'https://example.com/users/alice';
         $mockHttp = $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => 'https://example.com/users/alice'
-                    ]
-                ]
-            ])),
-            new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([]))
+            new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
+                'id' => $actor,
+                'publicKey' => ['owner' => $actor],
+            ]))
         ]);
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
         $this->expectException(FetchException::class);
-        $webFinger->getPublicKey('https://example.com/users/alice');
+        $this->expectExceptionMessage('Could not find public key for ' . $actor);
+        $webFinger->getPublicKey($actor);
     }
 
     public static function inboxUrlProvider(): array
@@ -507,13 +480,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws InvalidArgumentException
-     * @throws NetworkException
-     * @throws SodiumException
+     * @throws Throwable
      */
     #[DataProvider("inboxUrlProvider")]
     public function testGetInboxUrl(string $in, string $expect): void
@@ -556,11 +523,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws NetworkException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testFetch(): void
     {
@@ -603,11 +566,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws NetworkException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testLeadingAtSymbol(): void
     {
@@ -617,7 +576,7 @@ class WebFingerTest extends TestCase
             new Response(
                 200,
                 ['Content-Type' => 'application/json'],
-                '{"subject":"https://example.com/users/alice","links":[{"rel":"self","href":"https://example.com/users/alice"}]}'
+                '{"subject":"https://example.com/users/alice","links":[{"rel":"self","type":"application/activity+json","href":"https://example.com/users/alice"}]}'
             )
         ]);
         $handlerStack = HandlerStack::create($mock);
@@ -635,14 +594,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws Exception
-     * @throws GuzzleException
-     * @throws InvalidArgumentException
-     * @throws NetworkException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testAcceptHeader(): void
     {
@@ -681,12 +633,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testInvalidLinkData(): void
     {
@@ -711,84 +658,46 @@ class WebFingerTest extends TestCase
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
         $webFinger->clearCaches();
         $this->expectException(FetchException::class);
-        $this->expectExceptionMessage('No valid self href found for https://example.com/users/alice');
+        $this->expectExceptionMessage('Actor document ID mismatch');
         $webFinger->getPublicKey('https://example.com/users/alice');
     }
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws InvalidArgumentException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testMixedValidAndInvalid(): void
     {
         $sk = SecretKey::generate();
         $pk = $sk->getPublicKey();
         $mockHttp = $this->getMockClient([
-            new Response(
-                200,
-                ['Content-Type' => 'application/json'],
-                json_encode([
-                    'inbox' => 'https://example.com/users/alice/inbox',
-                    'links' => [
-                        // missing rel (kills break mutation)
-                        ['type' => 'application/activity+json', 'href' => 'https://example.com/users/alice'],
-                        // missing type (kills break mutation)
-                        ['rel' => 'self', 'href' => 'https://example.com/users/alice'],
-                        // invalid type
-                        ['rel' => 'self', 'type' => 'application/json', 'href' => 'https://example.com/users/alice'],
-                        // invalid rel
-                        ['rel' => 'other', 'type' => 'application/activity+json', 'href' => 'https://example.com/users/alice'],
-                        // valid:
-                        ['rel' => 'self', 'type' => 'application/activity+json', 'href' => 'https://example.com/users/alice'],
-                    ]
-                ])
-            ),
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
+                'id' => 'https://example.com/users/alice',
                 'publicKey' => [
+                    'owner' => 'https://example.com/users/alice',
                     'publicKeyPem' => $pk->encodePem()
                 ]
             ]))
         ]);
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
         $webFinger->clearCaches();
-        $webFinger->setCanonicalForTesting('https://example.com/users/alice', 'https://example.com/users/alice');
+        $webFinger->setCanonicalForTesting(
+            'https://example.com/users/alice',
+            'https://example.com/users/alice'
+        );
         $got = $webFinger->getPublicKey('https://example.com/users/alice');
         $this->assertSame($pk->toString(), $got->toString());
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testLogicalOrMutant(): void
     {
         $mockHttp = $this->getMockClient([
             new Response(
                 200,
-                ['Content-Type' => 'application/json'],
-                json_encode([
-                    'links' => [
-                        [
-                            'rel' => 'self',
-                            'type' => 'application/activity+json',
-                            'href' => 'https://example.com/users/alice'
-                        ]
-                    ]
-                ])
-            ),
-            new Response(
-                200,
                 ['Content-Type' => 'application/activity+json'],
-                '{"publicKey":{}}'
+                '{"id":"https://example.com/users/alice","publicKey":{}}'
             )
         ]);
         $webFinger = new WebFinger($this->getConfig(), $mockHttp);
@@ -798,12 +707,7 @@ class WebFingerTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws FetchException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testGetPublicKeyWithSlashesInPath(): void
     {
@@ -815,18 +719,10 @@ class WebFingerTest extends TestCase
 
         $mockHttp = $this->getMockClient([
             // First call to WebFinger (triggered by getPublicKey)
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'links' => [
-                    [
-                        'rel' => 'self',
-                        'type' => 'application/activity+json',
-                        'href' => $actorUrl
-                    ]
-                ]
-            ])),
-            // Second call to ActivityPub actor
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
+                'id' => 'https://example.com/users/alice',
                 'publicKey' => [
+                    'owner' => 'https://example.com/users/alice',
                     'publicKeyPem' => $pk->encodePem()
                 ]
             ]))

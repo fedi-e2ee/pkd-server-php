@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tables;
 
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
@@ -23,7 +24,7 @@ use ParagonIE\CipherSweet\Exception\{
     InvalidCiphertextException
 };
 use SodiumException;
-use function array_key_exists, hash_equals, is_null;
+use function hash_equals, is_null;
 
 class Actors extends Table
 {
@@ -88,17 +89,9 @@ class Actors extends Table
      * @throws CryptoOperationException
      * @throws InvalidCiphertextException
      * @throws SodiumException
-     * @throws TableException
      */
     public function getActorByID(int $actorID): Actor
     {
-        if (array_key_exists($actorID, $this->idCache)) {
-            if ($this->idCache[$actorID]->getPrimaryKey() === $actorID) {
-                return $this->idCache[$actorID];
-            } else {
-                unset($this->idCache[$actorID]);
-            }
-        }
         $cipher = $this->getCipher();
         $encryptedRow = $this->db->row(
             "SELECT
@@ -121,8 +114,6 @@ class Actors extends Table
             primaryKey: $dbActorId,
         );
         // Store in cache to save on future queries
-        $this->recordCache[$canonicalActorID] = $actor;
-        $this->idCache[$dbActorId] = $actor;
         return $actor;
     }
 
@@ -162,9 +153,6 @@ class Actors extends Table
      */
     public function searchForActor(string $canonicalActorID): ?Actor
     {
-        if (array_key_exists($canonicalActorID, $this->recordCache)) {
-            return $this->recordCache[$canonicalActorID];
-        }
         $cipher = $this->getCipher();
         $bi = $cipher->getBlindIndex('activitypubid_idx', ['activitypubid' => $canonicalActorID]);
         $results = $this->db->run(
@@ -183,16 +171,12 @@ class Actors extends Table
                 $rfc9421 = self::decryptedString($row, 'rfc9421pubkey');
                 $pk = empty($rfc9421) ? null : PublicKey::fromString($rfc9421);
                 $dbActorId = self::assertInt($row['actorid'] ?? 0);
-                $actor = new Actor(
+                return new Actor(
                     actorID: $actorId,
                     rfc9421pk: $pk,
                     fireProof: !empty($row['fireproof']),
                     primaryKey: $dbActorId,
                 );
-                // Store in cache to save on future queries
-                $this->recordCache[$canonicalActorID] = $actor;
-                $this->idCache[$dbActorId] = $actor;
-                return $actor;
             }
         }
         return null;

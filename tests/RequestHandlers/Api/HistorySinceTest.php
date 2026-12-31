@@ -3,28 +3,33 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
 use Exception;
-use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
 use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
+    Protocol\Actions\AddKey,
     Protocol\Handler,
     SecretKey,
     SymmetricKey
 };
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    HistorySince
-};
-use FediE2EE\PKDServer\{ActivityPub\WebFinger,
+use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
     AppCache,
+    Dependency\SigningKeys,
     Dependency\WrappedEncryptedRow,
     Math,
     Meta\Params,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
+    RequestHandlers\Api\HistorySince,
     ServerConfig,
     Table,
-    TableCache};
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
+};
 use FediE2EE\PKDServer\Tables\{
     Actors,
     MerkleState,
@@ -37,15 +42,15 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
 use GuzzleHttp\Psr7\Response;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Throwable;
 
 #[CoversClass(HistorySince::class)]
 #[UsesClass(AppCache::class)]
@@ -68,17 +73,18 @@ use ReflectionClass;
 #[UsesClass(Math::class)]
 #[UsesClass(Params::class)]
 #[UsesClass(RewrapConfig::class)]
+#[UsesClass(SigningKeys::class)]
 class HistorySinceTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testHandle(): void
     {
-        [$actorId, $canonical] = $this->makeDummyActor('history-since-example.com');
+        [, $canonical] = $this->makeDummyActor('history-since-example.com');
         $keypair = SecretKey::generate();
         $config = $this->getConfig();
         $this->clearOldTransaction($config);
@@ -90,10 +96,35 @@ class HistorySinceTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
+
+        $reflector = new ReflectionClass(HistorySince::class);
+        $sinceHandler = $reflector->newInstanceWithoutConstructor();
+        $sinceHandler->injectConfig($config);
+        $constructor = $reflector->getConstructor();
+        if ($constructor) {
+            $constructor->invoke($sinceHandler);
+        }
+
+        $cursor = $latestRoot;
+        if ($cursor === Table::FIRST_MESSAGE_ROOT) {
+            $cursor = $config->getParams()->getEmptyTreeRoot();
+        }
+        $request = $this->makeGetRequest('/api/history/since/' . urlencode($cursor));
+        $request = $request->withAttribute('hash', $cursor);
+        $before = $sinceHandler->handle($request);
+        $this->assertSame(200, $before->getStatusCode());
+        $initial = json_decode($before->getBody()->getContents(), true);
+        $this->assertSame([], $initial['records']);
+        $cache = new AppCache($config, 'api:history-since');
+        $this->assertTrue($cache->has($cache->deriveKey('cursor:' . $cursor)));
 
         // Add a key
         $addKey = new AddKey($canonical, $keypair->getPublicKey());
@@ -104,7 +135,7 @@ class HistorySinceTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -112,18 +143,7 @@ class HistorySinceTest extends TestCase
         $this->assertNotInTransaction();
         $newRoot = $merkleState->getLatestRoot();
 
-        $reflector = new ReflectionClass(HistorySince::class);
-        $sinceHandler = $reflector->newInstanceWithoutConstructor();
-        $sinceHandler->injectConfig($config);
-        $constructor = $reflector->getConstructor();
-        if ($constructor) {
-            $constructor->invoke($sinceHandler);
-        }
-
-        $request = $this->makeGetRequest('/api/history/since/' . urlencode($latestRoot));
-        $request = $request->withAttribute('hash', $latestRoot);
-        $sinceHandler->clearCache();
-        // Test without cache and then with cache:
+        // Reuse the same cursor after appending to the log.
         for ($i = 0; $i < 3; ++$i) {
             $response = $sinceHandler->handle($request);
             $this->assertSame(200, $response->getStatusCode());
@@ -135,12 +155,10 @@ class HistorySinceTest extends TestCase
             $this->assertCount(1, $body['records']);
             $this->assertArrayHasKey('created', $body['records'][0]);
             $this->assertArrayHasKey('encrypted-message', $body['records'][0]);
-            $this->assertArrayHasKey('contenthash', $body['records'][0]);
-            $this->assertSame(64, strlen($body['records'][0]['contenthash']));
-            $this->assertArrayHasKey('publickeyhash', $body['records'][0]);
-            $this->assertSame(64, strlen($body['records'][0]['publickeyhash']));
-            $this->assertArrayHasKey('signature', $body['records'][0]);
-            $this->assertSame(3227, strlen($body['records'][0]['signature']));
+            $this->assertArrayHasKey('dir-publickeyhash', $body['records'][0]);
+            $this->assertSame(43, strlen($body['records'][0]['dir-publickeyhash']));
+            $this->assertArrayHasKey('dir-signature', $body['records'][0]);
+            $this->assertSame(3227, strlen($body['records'][0]['dir-signature']));
             $this->assertSame($newRoot, $body['records'][0]['merkle-root']);
             $this->assertNotInTransaction();
         }
@@ -198,12 +216,7 @@ class HistorySinceTest extends TestCase
         $request = $request->withAttribute('hash', $fakeHash);
         $response = $sinceHandler->handle($request);
 
-        $this->assertSame(200, $response->getStatusCode());
-        $body = json_decode($response->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/history/since', $body['!pkd-context']);
-        $this->assertArrayHasKey('current-time', $body);
-        $this->assertArrayHasKey('records', $body);
-        $this->assertIsArray($body['records']);
+        $this->assertSame(404, $response->getStatusCode());
         $this->assertNotInTransaction();
     }
 }

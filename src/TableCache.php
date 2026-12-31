@@ -40,6 +40,11 @@ class TableCache
         return $this->tables[$tableName];
     }
 
+    public function findTable(string $tableName): ?Table
+    {
+        return $this->tables[$tableName] ?? null;
+    }
+
     public function hasTable(string $tableName): bool
     {
         return array_key_exists($tableName, $this->tables);

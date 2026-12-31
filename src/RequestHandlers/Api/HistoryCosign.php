@@ -2,12 +2,14 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
+use Exception;
 use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
     DependencyException,
     TableException
 };
+use FediE2EE\PKD\Crypto\Protocol\CanonicalJson;
 use FediE2EE\PKDServer\Meta\Route;
 use FediE2EE\PKDServer\Tables\MerkleState;
 use FediE2EE\PKDServer\Traits\ReqTrait;
@@ -21,7 +23,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 use SodiumException;
 use Throwable;
 use TypeError;
-use function in_array, is_object, json_decode, property_exists;
+use function in_array;
 
 class HistoryCosign implements RequestHandlerInterface
 {
@@ -50,7 +52,7 @@ class HistoryCosign implements RequestHandlerInterface
      * @throws SodiumException
      */
     #[Override]
-    #[Route("/history/cosign/{hash}")]
+    #[Route("/api/history/cosign/{hash}")]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         if ($request->getMethod() !== 'POST') {
@@ -65,18 +67,19 @@ class HistoryCosign implements RequestHandlerInterface
         if (!in_array('application/json', $contentTypes, true)) {
             return $this->error('Content-Type must be application/json');
         }
-        $body = $request->getBody()->getContents();
+        $body = (string) $request->getBody();
         if (empty($body)) {
             return $this->error('Empty body provided');
         }
-        $decoded = json_decode($body);
-        if (!is_object($decoded)) {
+        try {
+            $decoded = CanonicalJson::object($body);
+        } catch (Exception) {
             return $this->error('Invalid JSON request body');
         }
-        if (!property_exists($decoded, 'witness')) {
+        if (!is_string($decoded->witness ?? null)) {
             return $this->error('Required property not found: witness');
         }
-        if (!property_exists($decoded, 'cosigned')) {
+        if (!is_string($decoded->cosigned ?? null)) {
             return $this->error('Required property not found: cosigned');
         }
 

@@ -4,8 +4,10 @@ namespace FediE2EE\PKDServer\Fuzzing;
 
 use FediE2EE\PKDServer\Exceptions\NetTraitException;
 use FediE2EE\PKDServer\Traits\NetworkTrait;
-use Laminas\Diactoros\ServerRequest;
-use Laminas\Diactoros\Stream;
+use Laminas\Diactoros\{
+    ServerRequest,
+    Stream
+};
 use PhpFuzzer\Config;
 use TypeError;
 

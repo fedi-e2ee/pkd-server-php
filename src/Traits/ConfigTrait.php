@@ -5,7 +5,8 @@ namespace FediE2EE\PKDServer\Traits;
 use FediE2EE\PKDServer\ActivityPub\WebFinger;
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
-    DependencyException
+    DependencyException,
+    TableException
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -20,7 +21,6 @@ use FediE2EE\PKDServer\Tables\{
     ReplicaPublicKeys,
     TOTP
 };
-use FediE2EE\PKDServer\Exceptions\TableException;
 use FediE2EE\PKDServer\{
     AppCache,
     ServerConfig,
@@ -56,8 +56,9 @@ trait ConfigTrait
     public function table(string $tableName): Table
     {
         $cache = TableCache::instance();
-        if ($cache->hasTable($tableName)) {
-            return $cache->fetchTable($tableName);
+        $table = $cache->findTable($tableName);
+        if ($table !== null) {
+            return $table;
         }
 
         $table = match ($tableName) {
@@ -75,6 +76,34 @@ trait ConfigTrait
             default => throw new TableException('Unknown table name: ' . $tableName)
         };
         $cache->storeTable($tableName, $table);
+        return $table;
+    }
+
+    /**
+     * @throws CacheException
+     * @throws DependencyException
+     * @throws TableException
+     */
+    protected function peersTable(): Peers
+    {
+        $table = $this->table('Peers');
+        if (!$table instanceof Peers) {
+            throw new TableException('Expected the Peers table');
+        }
+        return $table;
+    }
+
+    /**
+     * @throws CacheException
+     * @throws DependencyException
+     * @throws TableException
+     */
+    protected function merkleStateTable(): MerkleState
+    {
+        $table = $this->table('MerkleState');
+        if (!$table instanceof MerkleState) {
+            throw new TableException('Expected the MerkleState table');
+        }
         return $table;
     }
 

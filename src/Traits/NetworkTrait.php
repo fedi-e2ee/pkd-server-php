@@ -137,11 +137,7 @@ trait NetworkTrait
      */
     public static function stringToByteArray(string $str): array
     {
-        $values = unpack('C*', $str);
-        if ($values === false) {
-            return [];
-        }
-        return array_values($values);
+        return array_values(unpack('C*', $str) ?: []);
     }
 
     /**
@@ -161,7 +157,10 @@ trait NetworkTrait
         $request->getBody()->rewind();
 
         $decoded = json_decode($body);
-        if (!is_object($decoded) || !property_exists($decoded, 'actor')) {
+        if (!is_object($decoded)) {
+            return null;
+        }
+        if (!property_exists($decoded, 'actor')) {
             return null;
         }
 

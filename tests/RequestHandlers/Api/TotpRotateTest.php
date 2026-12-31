@@ -2,52 +2,43 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
 use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
-    Protocol\Handler,
-    Protocol\HPKEAdapter,
     SecretKey,
     SymmetricKey,
     UtilTrait
 };
-use FediE2EE\PKD\Crypto\Exceptions\{
-    BundleException,
-    CryptoException,
-    InputException,
-    JsonException,
-    NetworkException,
-    NotImplementedException,
-    ParserException
-};
-use GuzzleHttp\Exception\GuzzleException;
-use ParagonIE\PQCrypto\Compat;
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    TotpRotate
+use FediE2EE\PKD\Crypto\Protocol\{
+    Actions\AddKey,
+    Handler,
+    HPKEAdapter,
+    ProtocolPayload
 };
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
-    Dependency\EasyDBHandler,
-    Dependency\HPKE,
-    Dependency\InjectConfigStrategy,
-    Dependency\WrappedEncryptedRow,
     Math,
+    Meta\Params,
     Middleware\RateLimitMiddleware,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
     RateLimit\DefaultRateLimiting,
+    RequestHandlers\Api\TotpRotate,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait
 };
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    TableException
+use FediE2EE\PKDServer\Dependency\{
+    EasyDBHandler,
+    HPKE,
+    InjectConfigStrategy,
+    SigningKeys,
+    WrappedEncryptedRow
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -56,50 +47,31 @@ use FediE2EE\PKDServer\Tables\{
     PublicKeys,
     TOTP
 };
-use FediE2EE\PKDServer\Traits\{
-    ConfigTrait,
-    TOTPTrait
-};
 use FediE2EE\PKDServer\Tables\Records\{
     Actor,
     ActorKey,
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
+use FediE2EE\PKDServer\Traits\{
+    ConfigTrait,
+    TOTPTrait
+};
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use Laminas\Diactoros\{
     ServerRequest,
     StreamFactory
 };
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\ConstantTime\{
-    Base32,
-    Base64UrlSafe
-};
-use ParagonIE\HPKE\HPKEException;
+use ParagonIE\ConstantTime\Base64UrlSafe;
+use ParagonIE\PQCrypto\Compat;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     DataProvider,
     UsesClass
 };
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
-use SodiumException;
-use function floor;
-use function hash;
-use function json_decode;
-use function json_encode;
-use function parse_url;
-use function random_bytes;
-use function substr;
-use function time;
+use Throwable;
+use function floor, hash, json_decode, json_encode, parse_url, random_bytes, substr, time;
 
 #[CoversClass(TotpRotate::class)]
 #[UsesClass(AppCache::class)]
@@ -127,11 +99,26 @@ use function time;
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(RateLimitMiddleware::class)]
 #[UsesClass(DefaultRateLimiting::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class TotpRotateTest extends TestCase
 {
     use HttpTestTrait;
     use ConfigTrait;
     use UtilTrait;
+
+    /**
+     * @throws Throwable
+     */
+    public function testMissingHttpSignature(): void
+    {
+        $this->assertUnsignedTotpRejected(TotpRotate::class, 'rotate', 'rotation', [
+            'old-otp' => 'example',
+            'new-otp-current' => 'example',
+            'new-otp-previous' => 'example',
+            'new-totp-secret' => 'example',
+        ]);
+    }
 
     public static function timeOffsetProvider(): array
     {
@@ -143,26 +130,7 @@ class TotpRotateTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BundleException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     #[DataProvider("timeOffsetProvider")]
     public function testHandle(int $timeOffset): void
@@ -189,9 +157,13 @@ class TotpRotateTest extends TestCase
         $config = $this->getConfig();
         $this->clearOldTransaction($config);
         $protocol = new Protocol($config);
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         $addKey = new AddKey($canonical, $pk);
@@ -203,7 +175,7 @@ class TotpRotateTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $sk, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $this->assertNotInTransaction();
@@ -213,7 +185,7 @@ class TotpRotateTest extends TestCase
 
         $domain = parse_url($canonical)['host'];
         $this->assertSame($rotatedomain, $domain);
-        $oldSecret = random_bytes(20);
+        $oldSecret = random_bytes(32);
         $totpTable->saveSecret($domain, $oldSecret);
 
         $totpGenerator = new class() {
@@ -222,12 +194,12 @@ class TotpRotateTest extends TestCase
 
         $oldOtp = $totpGenerator->generateTOTP($oldSecret, time());
 
-        $newSecret = random_bytes(20);
+        $newSecret = random_bytes(32);
         $newOtpCurrent = $totpGenerator->generateTOTP($newSecret, time());
         $newOtpPrevious = $totpGenerator->generateTOTP($newSecret, time() - 30);
 
         $hpke = $this->config()->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/rotate')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $newSecret
         );
@@ -239,7 +211,7 @@ class TotpRotateTest extends TestCase
             'old-otp' => $oldOtp,
             'new-otp-current' => $newOtpCurrent,
             'new-otp-previous' => $newOtpPrevious,
-            'new-totp-secret' => Base32::encode($encryptedSecret),
+            'new-totp-secret' => $encryptedSecret,
         ];
 
         $message = [
@@ -249,13 +221,9 @@ class TotpRotateTest extends TestCase
             'rotation' => $rotation,
         ];
 
-        $toSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/rotate',
-            'action',
-            'TOTP-Rotate',
-            'message',
-            json_encode($rotation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        $toSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/rotate', 'action' => 'TOTP-Rotate',
+            'rotation' => (object) $rotation,
         ]);
         $signature = $sk->sign($toSign);
         $message['signature'] = Base64UrlSafe::encodeUnpadded($signature);
@@ -268,7 +236,7 @@ class TotpRotateTest extends TestCase
             '/api/totp/rotate',
             $encodedBody
         );
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
         $body = json_decode((string)$response->getBody(), true);
         if (abs($timeOffset) < 300) {
             $this->assertSame(200, $response->getStatusCode());
@@ -286,11 +254,11 @@ class TotpRotateTest extends TestCase
         } elseif ($timeOffset < 0) {
             $this->assertSame(400, $response->getStatusCode());
             $this->assertArrayHasKey('error', $body);
-            $this->assertSame('OTP is too stale', $body['error']);
+            $this->assertSame('OTP is too stale', $body['message']);
         } else {
             $this->assertSame(400, $response->getStatusCode());
             $this->assertArrayHasKey('error', $body);
-            $this->assertSame('OTP is too new; did you time travel?', $body['error']);
+            $this->assertSame('OTP is too new; did you time travel?', $body['message']);
         }
         $this->assertNotInTransaction();
     }
@@ -298,7 +266,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing actor-id returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingActorId(): void
     {
@@ -320,7 +288,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
@@ -330,7 +298,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing key-id returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingKeyId(): void
     {
@@ -352,7 +320,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -360,7 +328,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing old-otp returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingOldOtp(): void
     {
@@ -382,7 +350,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -390,7 +358,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing new-otp-current returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingNewOtpCurrent(): void
     {
@@ -412,7 +380,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -420,7 +388,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing new-otp-previous returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingNewOtpPrevious(): void
     {
@@ -442,7 +410,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -450,7 +418,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing new-totp-secret returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingNewTotpSecret(): void
     {
@@ -472,7 +440,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -480,7 +448,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing action returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingAction(): void
     {
@@ -502,7 +470,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -510,7 +478,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing current-time returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingCurrentTime(): void
     {
@@ -532,7 +500,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -540,7 +508,7 @@ class TotpRotateTest extends TestCase
     /**
      * Test that missing !pkd-context returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingPkdContext(): void
     {
@@ -562,7 +530,7 @@ class TotpRotateTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -570,14 +538,14 @@ class TotpRotateTest extends TestCase
     /**
      * Test that invalid JSON returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testInvalidJson(): void
     {
         $request = new ServerRequest([], [], '/api/totp/rotate', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream('not valid json'));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(400, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
@@ -585,22 +553,7 @@ class TotpRotateTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testInvalidSignature(): void
     {
@@ -623,9 +576,13 @@ class TotpRotateTest extends TestCase
         $config = $this->getConfig();
         $this->clearOldTransaction($config);
         $protocol = new Protocol($config);
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         $addKey = new AddKey($canonical, $pk);
@@ -637,7 +594,7 @@ class TotpRotateTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $sk, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $this->assertNotInTransaction();
@@ -646,7 +603,7 @@ class TotpRotateTest extends TestCase
 
         $domain = parse_url($canonical)['host'];
         $this->assertSame('invalid-sig-rotate-example.com', $domain);
-        $oldSecret = random_bytes(20);
+        $oldSecret = random_bytes(32);
         $totpTable->saveSecret($domain, $oldSecret);
 
         $totpGenerator = new class() {
@@ -655,12 +612,12 @@ class TotpRotateTest extends TestCase
 
         $oldOtp = $totpGenerator->generateTOTP($oldSecret, time());
 
-        $newSecret = random_bytes(20);
+        $newSecret = random_bytes(32);
         $newOtpCurrent = $totpGenerator->generateTOTP($newSecret, time());
         $newOtpPrevious = $totpGenerator->generateTOTP($newSecret, time() - 30);
 
         $hpke = $this->config()->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/rotate')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $newSecret
         );
@@ -671,7 +628,7 @@ class TotpRotateTest extends TestCase
             'old-otp' => $oldOtp,
             'new-otp-current' => $newOtpCurrent,
             'new-otp-previous' => $newOtpPrevious,
-            'new-totp-secret' => Base32::encode($encryptedSecret),
+            'new-totp-secret' => $encryptedSecret,
         ];
 
         $time = (string) time();
@@ -682,13 +639,10 @@ class TotpRotateTest extends TestCase
             'rotation' => $rotation,
         ];
 
-        $toSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/rotate',
-            'action',
-            'TOTP-Rotate',
-            'message',
-            json_encode($rotation)
+        $toSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/rotate',
+            'action' => 'TOTP-Rotate',
+            'rotation' => (object) $rotation,
         ]);
         $signature = $sk->sign($toSign);
         // Flip all bits to make invalid:
@@ -703,31 +657,15 @@ class TotpRotateTest extends TestCase
             '/api/totp/rotate',
             $encodedBody
         );
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
         $body = json_decode((string)$response->getBody(), true);
         $this->assertSame(400, $response->getStatusCode());
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringStartsWith('Invalid signature', $body['error']);
+        $this->assertStringStartsWith('Invalid signature', $body['message']);
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testEqualTimestepsRejected(): void
     {
@@ -746,7 +684,7 @@ class TotpRotateTest extends TestCase
         $keyId = $addKeyResult->keyID;
 
         $domain = parse_url($canonical)['host'];
-        $oldSecret = random_bytes(20);
+        $oldSecret = random_bytes(32);
         $totpTable->saveSecret($domain, $oldSecret);
 
         $totpGenerator = new class() {
@@ -755,14 +693,14 @@ class TotpRotateTest extends TestCase
 
         $oldOtp = $totpGenerator->generateTOTP($oldSecret, time());
 
-        $newSecret = random_bytes(20);
+        $newSecret = random_bytes(32);
         // Generate BOTH codes at the SAME time to get equal time steps
         $sameTime = time();
         $newOtpCurrent = $totpGenerator->generateTOTP($newSecret, $sameTime);
         $newOtpPrevious = $totpGenerator->generateTOTP($newSecret, $sameTime);
 
         $hpke = $this->config()->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/rotate')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $newSecret
         );
@@ -773,29 +711,18 @@ class TotpRotateTest extends TestCase
             'old-otp' => $oldOtp,
             'new-otp-current' => $newOtpCurrent,
             'new-otp-previous' => $newOtpPrevious,
-            'new-totp-secret' => Base32::encode($encryptedSecret),
+            'new-totp-secret' => $encryptedSecret,
         ];
-        $this->executeRotateAndAssertError($sk, $rotation, 406, 'New TOTP codes must be increasing');
+        $this->executeRotateAndAssertError(
+            $sk,
+            $rotation,
+            406,
+            'New TOTP codes must be increasing'
+        );
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testInvalidNewOtpCodes(): void
     {
@@ -805,8 +732,6 @@ class TotpRotateTest extends TestCase
 
         /** @var TOTP $totpTable */
         $totpTable = $this->table('TOTP');
-        /** @var MerkleState $merkleState */
-        $merkleState = $this->table('MerkleState');
 
         $config = $this->getConfig();
         $this->clearOldTransaction($config);
@@ -817,7 +742,7 @@ class TotpRotateTest extends TestCase
         $keyId = $addKeyResult->keyID;
 
         $domain = parse_url($canonical)['host'];
-        $oldSecret = random_bytes(20);
+        $oldSecret = random_bytes(32);
         $totpTable->saveSecret($domain, $oldSecret);
 
         $totpGenerator = new class() {
@@ -826,12 +751,12 @@ class TotpRotateTest extends TestCase
 
         $oldOtp = $totpGenerator->generateTOTP($oldSecret, time());
 
-        $newSecret = random_bytes(20);
+        $newSecret = random_bytes(32);
         $newOtpCurrent = $totpGenerator->generateTOTP($newSecret, time());
         $newOtpPrevious = $totpGenerator->generateTOTP($newSecret, time() - 30);
 
         $hpke = $this->config()->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/rotate')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $newSecret
         );
@@ -843,7 +768,7 @@ class TotpRotateTest extends TestCase
             'old-otp' => $oldOtp,
             'new-otp-current' => '00000000', // INVALID
             'new-otp-previous' => $newOtpPrevious,
-            'new-totp-secret' => Base32::encode($encryptedSecret),
+            'new-totp-secret' => $encryptedSecret,
         ];
         $this->executeRotateAndAssertError($sk, $rotation, 406, 'Invalid new TOTP codes');
 
@@ -854,11 +779,14 @@ class TotpRotateTest extends TestCase
             'old-otp' => $oldOtp,
             'new-otp-current' => $newOtpCurrent,
             'new-otp-previous' => '00000000', // INVALID
-            'new-totp-secret' => Base32::encode($encryptedSecret),
+            'new-totp-secret' => $encryptedSecret,
         ];
         $this->executeRotateAndAssertError($sk, $rotation, 406, 'Invalid new TOTP codes');
     }
 
+    /**
+     * @throws Throwable
+     */
     private function executeRotateAndAssertError(
         SecretKey $sk,
         array $rotation,
@@ -876,43 +804,23 @@ class TotpRotateTest extends TestCase
             'current-time' => (string) time(),
             'rotation' => $rotation,
         ];
-        $toSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/rotate',
-            'action',
-            'TOTP-Rotate',
-            'message',
-            json_encode($rotation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        $toSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/rotate', 'action' => 'TOTP-Rotate',
+            'rotation' => (object) $rotation,
         ]);
         $message['signature'] = Base64UrlSafe::encodeUnpadded($sk->sign($toSign));
         $request = $this->makePostRequest('/api/totp/rotate', $message);
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
         $body = json_decode((string)$response->getBody(), true);
         if ($response->getStatusCode() !== $expectedStatus) {
             fwrite(STDERR, "BODY: " . json_encode($body) . "\n");
         }
         $this->assertSame($expectedStatus, $response->getStatusCode());
-        $this->assertSame($expectedError, $body['error']);
+        $this->assertSame($expectedError, $body['message']);
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testRotateReplay(): void
     {
@@ -930,7 +838,7 @@ class TotpRotateTest extends TestCase
         $keyId = $addKeyResult->keyID;
 
         $domain = parse_url($canonical)['host'];
-        $oldSecret = random_bytes(20);
+        $oldSecret = random_bytes(32);
         $totpTable->saveSecret($domain, $oldSecret);
 
         $totpGenerator = new class() {
@@ -939,12 +847,12 @@ class TotpRotateTest extends TestCase
 
         $oldOtp = $totpGenerator->generateTOTP($oldSecret, time());
 
-        $newSecret = random_bytes(20);
+        $newSecret = random_bytes(32);
         $newOtpCurrent = $totpGenerator->generateTOTP($newSecret, time());
         $newOtpPrevious = $totpGenerator->generateTOTP($newSecret, time() - 30);
 
         $hpke = $this->config()->getHPKE();
-        $encryptedSecret = (new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/rotate'))->seal(
+        $encryptedSecret = (new HPKEAdapter($hpke->cs))->seal(
             $hpke->getEncapsKey(),
             $newSecret
         );
@@ -955,7 +863,7 @@ class TotpRotateTest extends TestCase
             'old-otp' => $oldOtp,
             'new-otp-current' => $newOtpCurrent,
             'new-otp-previous' => $newOtpPrevious,
-            'new-totp-secret' => Base32::encode($encryptedSecret),
+            'new-totp-secret' => $encryptedSecret,
         ];
 
         // First rotation should succeed
@@ -965,17 +873,13 @@ class TotpRotateTest extends TestCase
             'current-time' => (string) time(),
             'rotation' => $rotation
         ];
-        $toSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/rotate',
-            'action',
-            'TOTP-Rotate',
-            'message',
-            json_encode($rotation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        $toSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/rotate', 'action' => 'TOTP-Rotate',
+            'rotation' => (object) $rotation,
         ]);
         $message['signature'] = Base64UrlSafe::encodeUnpadded($sk->sign($toSign));
         $request = $this->makePostRequest('/api/totp/rotate', $message);
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
         $this->assertSame(200, $response->getStatusCode(), $response->getBody()->getContents());
 
         // Second rotation with the SAME old-otp should fail
@@ -983,12 +887,12 @@ class TotpRotateTest extends TestCase
         $totpTable->updateSecret($domain, $oldSecret, $time);
 
         $request = $this->makePostRequest('/api/totp/rotate', $message);
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
 
         $this->assertSame(403, $response->getStatusCode());
         $response->getBody()->rewind();
         $body = json_decode($response->getBody()->getContents(), true);
-        $this->assertSame('Old TOTP code already used', $body['error']);
+        $this->assertSame('Old TOTP code already used', $body['message']);
     }
 
     public static function deletedKeysProvider(): array
@@ -1107,18 +1011,18 @@ class TotpRotateTest extends TestCase
     }
 
     /**
-     * @throws DependencyException
+     * @throws Throwable
      */
     #[DataProvider("deletedKeysProvider")]
     public function testMissingFields(array $data): void
     {
         $request = $this->makePostRequest('/api/totp/rotate', $data);
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpRotate::class);
         $this->assertSame(400, $response->getStatusCode());
         $body = $response->getBody()->getContents();
         $decoded = json_decode($body, true);
         $this->assertIsArray($decoded);
         $this->assertArrayHasKey('error', $decoded);
-        $this->assertSame('Missing required fields', $decoded['error']);
+        $this->assertSame('Missing required fields', $decoded['message']);
     }
 }

@@ -3,7 +3,6 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer;
 
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
-use FediE2EE\PKD\Crypto\Merkle\Tree;
 use FediE2EE\PKD\Crypto\SymmetricKey;
 use FediE2EE\PKDServer\Dependency\WrappedEncryptedRow;
 use FediE2EE\PKDServer\Exceptions\{
@@ -20,6 +19,10 @@ use function hash_equals;
 abstract class Table
 {
     use ConfigTrait;
+
+    // The initial message refers to a 32-byte all-zero hash.
+    private const string ZERO_HASH = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    public const string FIRST_MESSAGE_ROOT = 'pkd-mr-v1:' . self::ZERO_HASH;
 
     public readonly CipherSweet $engine;
     public readonly EasyDB $db;
@@ -54,9 +57,7 @@ abstract class Table
     }
 
     /**
-     * @throws DependencyException
      * @throws ProtocolException
-     * @throws SodiumException
      */
     public function assertRecentMerkleRoot(string $recentMerkle): void
     {
@@ -64,76 +65,36 @@ abstract class Table
             throw new ProtocolException('Empty Merkle Root provided');
         }
         if (!$this->isMerkleRootRecent($recentMerkle)) {
-            // Does high-traffic mode make it succeed?
-            if (!$this->isMerkleRootRecent($recentMerkle, true)) {
-                // No? OK, then let's bail out.
-                throw new ProtocolException('Stale or invalid Merkle Root provided');
-            }
-            // We should log these incidents, even though the Merkle Root is strictly speaking OK.
+            throw new ProtocolException('Stale or invalid Merkle Root provided');
         }
     }
 
     /**
      * @api
-     *
-     * @throws DependencyException
-     * @throws SodiumException
      */
     public function isMerkleRootRecent(string $merkleRoot, bool $isHighVolume = false): bool
     {
-        $numLeaves = (int) $this->db->cell("SELECT count(merkleleafid) FROM pkd_merkle_leaves");
-        if ($numLeaves === 0) {
-            // An empty Merkle tree is expected to have an empty root:
-            return hash_equals(
-                (new Tree([], $this->config()->getParams()->hashAlgo))->getEncodedRoot(),
-                $merkleRoot
-            );
+        $count = (int) $this->db->cell('SELECT COUNT(*) FROM pkd_merkle_leaves');
+        if ($count === 0) {
+            return hash_equals(self::FIRST_MESSAGE_ROOT, $merkleRoot);
         }
-        if ($numLeaves < 2) {
-            return true;
-        }
-
-        if ($isHighVolume) {
-            /**
-             * @link https://github.com/fedi-e2ee/public-key-directory-specification/blob/main/Specification.md#recent-merkle-root-included-in-plaintext-commitments
-             *
-             * """
-             * To tolerate large transaction volumes in a short window of time, the chosen Merkle root MUST be at least
-             * in the most recent N/2 messages (for N currently accepted Protocol Messages). Public Key Directories MAY
-             * reject these messages due to staleness, especially if the Directory isn't experiencing significant
-             * throughput, or if an Actor submits multiple Protocol Messages tied to a Merkle root too old to satisfy
-             * rule 2.
-             * """
-             *
-             * NOTE: The spec wasn't specific, so we round up. I'll update the spec later.
-             */
-            $cutoff = Math::getHighVolumeCutoff($numLeaves);
-        } else {
-            /**
-             * @link https://github.com/fedi-e2ee/public-key-directory-specification/blob/main/Specification.md#recent-merkle-root-included-in-plaintext-commitments
-             *
-             * """
-             * If there are N accepted messages in the ledger, the selected Merkle root SHOULD be no more than
-             * log_2(N)^2 messages old (rounded up to the nearest whole number). Public Key Directories MUST NOT
-             * reject messages newer than this threshold on basis of staleness.
-             * """
-             */
-            $cutoff = Math::getLowVolumeCutoff($numLeaves);
-        }
-        if ($cutoff < 16) {
-            $zero = (new Tree([], $this->config()->getParams()->hashAlgo))->getEncodedRoot();
-            if (hash_equals($zero, $merkleRoot)) {
-                return true;
-            }
-            $cutoff = 1;
-        }
-
-        return $this->db->exists(
-            "SELECT count(merkleleafid)
-            FROM pkd_merkle_leaves
-            WHERE root = ? AND merkleleafid >= ?",
-            $merkleRoot,
-            $cutoff
+        $leaf = $this->db->row(
+            'SELECT merkleleafid, root FROM pkd_merkle_leaves WHERE root = ?',
+            $merkleRoot
         );
+        if (!is_array($leaf)) {
+            return false;
+        }
+        if (!isset($leaf['root'])) {
+            return false;
+        }
+        if (!hash_equals($leaf['root'], $merkleRoot)) {
+            return false;
+        }
+        $age = (int) $this->db->cell(
+            'SELECT COUNT(*) FROM pkd_merkle_leaves WHERE merkleleafid > ?',
+            $leaf['merkleleafid']
+        );
+        return $age <= intdiv($count, 2);
     }
 }

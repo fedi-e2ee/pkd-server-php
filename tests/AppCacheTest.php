@@ -26,6 +26,23 @@ class AppCacheTest extends TestCase
 {
     use HttpTestTrait;
 
+    /**
+     * @throws InvalidArgumentException
+     * @throws SodiumException
+     */
+    public function testDeleteMultipleWithNamedKeys(): void
+    {
+        $cache = $this->getConfiguredCache();
+        $first = $cache->deriveKey('delete-first');
+        $second = $cache->deriveKey('delete-second');
+        $cache->set($first, 'one');
+        $cache->set($second, 'two');
+        $this->assertTrue($cache->deleteMultiple(['first' => $first, 'second' => $second]));
+        $this->assertFalse($cache->has($first));
+        $this->assertFalse($cache->has($second));
+        $this->assertTrue($cache->deleteMultiple([]));
+    }
+
     protected function getConfiguredCache(): AppCache
     {
         $conf = $this->getConfig();
@@ -195,7 +212,6 @@ class AppCacheTest extends TestCase
         // Use reflection to check static inMemoryCache
         $ref = new ReflectionClass(AppCache::class);
         $prop = $ref->getProperty('inMemoryCache');
-        $prop->setAccessible(true);
         $inMemoryCache = $prop->getValue();
 
         $this->assertArrayHasKey($namespace, $inMemoryCache);

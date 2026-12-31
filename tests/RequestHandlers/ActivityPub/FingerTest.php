@@ -2,13 +2,15 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\ActivityPub;
 
+use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
+    AppCache,
+    RequestHandlers\ActivityPub\Finger,
+    ServerConfig,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
 use GuzzleHttp\Psr7\Response;
-use FediE2EE\PKDServer\ActivityPub\WebFinger;
-use FediE2EE\PKDServer\AppCache;
-use FediE2EE\PKDServer\RequestHandlers\ActivityPub\Finger;
-use FediE2EE\PKDServer\ServerConfig;
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     DataProvider,
@@ -134,7 +136,7 @@ class FingerTest extends TestCase
 
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('resource', strtolower($body['error']));
+        $this->assertStringContainsString('resource', strtolower($body['message']));
     }
 
     /**
@@ -155,7 +157,7 @@ class FingerTest extends TestCase
 
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('format', strtolower($body['error']));
+        $this->assertStringContainsString('format', strtolower($body['message']));
     }
 
     /**

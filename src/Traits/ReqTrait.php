@@ -2,29 +2,31 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Traits;
 
-use FediE2EE\PKDServer\Exceptions\CacheException;
-use GuzzleHttp\Exception\GuzzleException;
+use FediE2EE\PKD\Crypto\HttpSignature;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
     NetworkException,
     NotImplementedException
 };
-use FediE2EE\PKD\Crypto\HttpSignature;
-use ParagonIE\ConstantTime\Base64;
-use FediE2EE\PKDServer\Exceptions\DependencyException;
-use JsonException as BaseJsonException;
-use ParagonIE\PQCrypto\Exception\{
-    MLDSAInternalException,
-    PQCryptoCompatException
+use FediE2EE\PKDServer\Exceptions\{
+    CacheException,
+    DependencyException
 };
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
+use GuzzleHttp\Exception\GuzzleException;
+use JsonException as BaseJsonException;
 use Laminas\Diactoros\{
     Response,
     Stream
 };
 use ParagonIE\Certainty\Exception\CertaintyException;
+use ParagonIE\ConstantTime\Base64;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
 use Psr\Http\Message\ResponseInterface;
+use Psr\SimpleCache\InvalidArgumentException;
+use Random\RandomException;
 use SodiumException;
 use Twig\Error\{
     LoaderError,
@@ -32,7 +34,7 @@ use Twig\Error\{
     SyntaxError
 };
 use TypeError;
-use function array_key_exists, time;
+use function array_key_exists;
 
 /**
  * Request Handler trait
@@ -43,7 +45,7 @@ trait ReqTrait
 
     public function time(): string
     {
-        return (string) time();
+        return (string) $this->config()->now();
     }
 
     /**
@@ -66,14 +68,31 @@ trait ReqTrait
     }
 
     /**
+     * @return ResponseInterface
      * @throws BaseJsonException
+     * @throws CryptoException
      * @throws DependencyException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
      */
     public function error(string $message, int $code = 400): ResponseInterface
     {
-        return $this->json(['error' => $message], $code);
+        return $this->json([
+            '!pkd-context' => 'fedi-e2ee:v1/api/error',
+            'error' => match ($code) {
+                401 => 'unauthorized',
+                404 => 'not_found',
+                409 => 'duplicate_message',
+                429 => 'rate_limited',
+                503 => 'unavailable',
+                500 => 'internal_error',
+                default => 'invalid_request',
+            },
+            'message' => $message,
+        ], $code);
     }
 
     /**
@@ -90,11 +109,11 @@ trait ReqTrait
      */
     public function signResponse(ResponseInterface $response): ResponseInterface
     {
-        $body = $response->getBody()->getContents();
+        $body = (string) $response->getBody();
         $response->getBody()->rewind();
         $response = $response->withHeader(
             'Content-Digest',
-            'sha-512=:' . Base64::encode(hash('sha512', $body, true)) . ':'
+            'sha-256=:' . Base64::encode(hash('sha256', $body, true)) . ':'
         );
         $params = $this->config()->getParams();
         $keyId = 'https://' . $params->hostname . '/users/' . $params->actorUsername . '#main-key';

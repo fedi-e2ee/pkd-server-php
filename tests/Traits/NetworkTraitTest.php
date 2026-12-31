@@ -4,8 +4,10 @@ namespace FediE2EE\PKDServer\Tests\Traits;
 
 use FediE2EE\PKDServer\Traits\NetworkTrait;
 use GuzzleHttp\Psr7\ServerRequest;
-use PHPUnit\Framework\Attributes\CoversNothing;
-use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\{
+    CoversNothing,
+    DataProvider
+};
 use PHPUnit\Framework\TestCase;
 
 #[CoversNothing]

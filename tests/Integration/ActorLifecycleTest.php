@@ -2,53 +2,51 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\Integration;
 
-use DateMalformedStringException;
 use DateTimeImmutable;
+use DateTimeInterface;
 use FediE2EE\PKD\Crypto\{
     ActivityPub\WebFinger as PKDCryptoWebFinger,
     AttributeEncryption\AttributeKeyMap,
     Merkle\IncrementalTree,
     Protocol\Handler,
+    Revocation,
     SecretKey,
     SymmetricKey
 };
 use FediE2EE\PKD\Crypto\Protocol\Actions\{
+    AddAuxData,
     AddKey,
-    RevokeKey
-};
-use FediE2EE\PKD\Crypto\Revocation;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    BundleException,
-    CryptoException,
-    InputException,
-    JsonException,
-    NetworkException,
-    NotImplementedException,
-    ParserException
-};
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    Actor,
-    ListKeys,
+    Checkpoint,
+    Fireproof,
+    MoveIdentity,
+    RevokeAuxData,
+    RevokeKey,
+    UndoFireproof
 };
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
+    Dependency\SigningKeys,
     Dependency\WrappedEncryptedRow,
+    Exceptions\ProtocolException,
     Math,
     Meta\Params,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\RewrapConfig,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
 };
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    ConcurrentException,
-    DependencyException,
-    ProtocolException,
-    TableException,
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
+};
+use FediE2EE\PKDServer\RequestHandlers\Api\{
+    Actor,
+    Info,
+    ListKeys
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -63,32 +61,18 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer as PeerRecord
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ServerException;
+use GuzzleHttp\Psr7\Response;
+use ParagonIE\ConstantTime\Base64UrlSafe;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
-use GuzzleHttp\Exception\ServerException;
-use JsonException as BaseJsonException;
-use GuzzleHttp\Exception\GuzzleException;
-use ParagonIE\ConstantTime\Base64UrlSafe;
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\HPKE\HPKEException;
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
 use ReflectionClass;
-use GuzzleHttp\Psr7\Response;
-use ReflectionException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(ListKeys::class)]
 #[CoversClass(Protocol::class)]
@@ -104,7 +88,7 @@ use SodiumException;
 #[UsesClass(MerkleState::class)]
 #[UsesClass(PublicKeys::class)]
 #[UsesClass(TableCache::class)]
-#[UsesClass(Protocol\Payload::class)]
+#[UsesClass(Payload::class)]
 #[UsesClass(ServerConfig::class)]
 #[UsesClass(Table::class)]
 #[UsesClass(WrappedEncryptedRow::class)]
@@ -113,11 +97,16 @@ use SodiumException;
 #[UsesClass(Peers::class)]
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(PeerRecord::class)]
+#[UsesClass(Info::class)]
+#[UsesClass(SigningKeys::class)]
 class ActorLifecycleTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
+    /**
+     * @throws Throwable
+     */
     public function setUp(): void
     {
         $this->config = $this->getConfig();
@@ -125,34 +114,15 @@ class ActorLifecycleTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function tearDown(): void
     {
-        Handler::setWebFinger(new PKDCryptoWebFinger());
+        Handler::setWebFinger(new PKDCryptoWebFinger($this->getMockClient()));
     }
 
     /**
-     * @throws BundleException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws ConcurrentException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
-     * @throws JsonException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testOtherActionsWithPeerRewrapping(): void
     {
@@ -178,8 +148,8 @@ class ActorLifecycleTest extends TestCase
                 (new IncrementalTree([], $config->getParams()->hashAlgo))->toJson()
             ),
             'latestroot' => '',
-            'created' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
-            'modified' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
+            'created' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
+            'modified' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
         ]);
         $peerId = (int) $db->lastInsertId();
 
@@ -200,10 +170,10 @@ class ActorLifecycleTest extends TestCase
         $wf->setCanonicalForTesting($canonical2, $canonical2);
 
         // Mock for pkd-crypto side
-        Handler::setWebFinger(new class($canonical, $canonical2) extends PKDCryptoWebFinger {
-            public function __construct(private string $c1, private string $c2)
+        Handler::setWebFinger(new class($canonical, $canonical2, $this->getMockClient()) extends PKDCryptoWebFinger {
+            public function __construct(private string $c1, private string $c2, Client $client)
             {
-                parent::__construct();
+                parent::__construct($client);
             }
 
             public function canonicalize(string $actorUsernameOrUrl): string
@@ -227,82 +197,74 @@ class ActorLifecycleTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 3. MoveIdentity
         $db->safeQuery("DELETE FROM pkd_merkle_leaf_rewrapped_keys");
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         // Ensure they are exactly what we expect
         $oldActor = $canonical;
         $newActor = $canonical2;
-        $moveIdentity = new \FediE2EE\PKD\Crypto\Protocol\Actions\MoveIdentity($oldActor, $newActor);
+        $moveIdentity = new MoveIdentity($oldActor, $newActor);
         $akm = new AttributeKeyMap();
         $akm->addKey('old-actor', SymmetricKey::generate());
         $akm->addKey('new-actor', SymmetricKey::generate());
         $bundle = $handler->handle($moveIdentity->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
-        $encrypted = $handler->hpkeEncrypt($bundle, $serverHpke->encapsKey, $serverHpke->cs);
+        $encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs);
         $protocol->moveIdentity($encrypted, $newActor);
         $rewrapped = $db->run("SELECT * FROM pkd_merkle_leaf_rewrapped_keys WHERE peer = ?", $peerId);
         $this->assertNotEmpty($rewrapped, 'Rewrapped keys should have been stored for the peer after moveIdentity');
 
         // 4. Fireproof (required before UndoFireproof)
         $db->safeQuery("DELETE FROM pkd_merkle_leaf_rewrapped_keys");
-        $latestRoot = $merkleState->getLatestRoot();
-        $fireproof = new \FediE2EE\PKD\Crypto\Protocol\Actions\Fireproof($canonical2);
+        $latestRoot = $this->recentRoot($merkleState);
+        $fireproof = new Fireproof($canonical2);
         $akm = new AttributeKeyMap();
         $akm->addKey('actor', SymmetricKey::generate());
         $bundle = $handler->handle($fireproof->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
-        $encrypted = $handler->hpkeEncrypt($bundle, $serverHpke->encapsKey, $serverHpke->cs);
+        $encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs);
         $protocol->fireproof($encrypted, $canonical2);
         $rewrapped = $db->run("SELECT * FROM pkd_merkle_leaf_rewrapped_keys WHERE peer = ?", $peerId);
         $this->assertNotEmpty($rewrapped, 'Rewrapped keys should have been stored for the peer after fireproof');
 
         // 5. UndoFireproof
         $db->safeQuery("DELETE FROM pkd_merkle_leaf_rewrapped_keys");
-        $latestRoot = $merkleState->getLatestRoot();
-        $undoFireproof = new \FediE2EE\PKD\Crypto\Protocol\Actions\UndoFireproof($canonical2);
+        $latestRoot = $this->recentRoot($merkleState);
+        $undoFireproof = new UndoFireproof($canonical2);
         $akm = new AttributeKeyMap();
         $akm->addKey('actor', SymmetricKey::generate());
         $bundle = $handler->handle($undoFireproof->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
-        $encrypted = $handler->hpkeEncrypt($bundle, $serverHpke->encapsKey, $serverHpke->cs);
+        $encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs);
         $protocol->undoFireproof($encrypted, $canonical2);
         $rewrapped = $db->run("SELECT * FROM pkd_merkle_leaf_rewrapped_keys WHERE peer = ?", $peerId);
         $this->assertNotEmpty($rewrapped, 'Rewrapped keys should have been stored for the peer after undoFireproof');
 
         // 6. Checkpoint (Doesn't have symmetric keys, so rewrap won't happen)
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $emptyRoot = $config->getParams()->getEmptyTreeRoot();
-        $checkpoint = new \FediE2EE\PKD\Crypto\Protocol\Actions\Checkpoint(
-            'from.example.org',
+        /** @var Peers $peersTable */
+        $peersTable = $this->table('Peers');
+        $peersTable->create($keypair->getPublicKey(), 'from.example.org');
+        $checkpoint = new Checkpoint(
+            'https://from.example.org',
             $emptyRoot,
-            SecretKey::generate()->getPublicKey(),
-            'to.example.org',
-            $emptyRoot
+            $keypair->getPublicKey(),
+            $config->getParams()->logUrl,
+            $latestRoot
         );
         $akm = new AttributeKeyMap();
         // Checkpoints are not encrypted but still handled by Handler
         $bundle = $handler->handle($checkpoint, $keypair, $akm, $latestRoot);
+        $this->mockCheckpointInfo($config, $keypair);
         $protocol->checkpoint($bundle->toString());
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
-     * @throws CertaintyException
+     * @throws Throwable
      */
     public function testAddKeyWithPeerRewrapping(): void
     {
@@ -327,8 +289,8 @@ class ActorLifecycleTest extends TestCase
                 (new IncrementalTree([], $config->getParams()->hashAlgo))->toJson()
             ),
             'latestroot' => '',
-            'created' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
-            'modified' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
+            'created' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
+            'modified' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
         ]);
         $peerId = (int) $db->lastInsertId();
 
@@ -348,23 +310,7 @@ class ActorLifecycleTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
-     * @throws CertaintyException
+     * @throws Throwable
      */
     public function testRevokeKeyWithPeerRewrapping(): void
     {
@@ -390,8 +336,8 @@ class ActorLifecycleTest extends TestCase
                 (new IncrementalTree([], $config->getParams()->hashAlgo))->toJson()
             ),
             'latestroot' => '',
-            'created' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
-            'modified' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
+            'created' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
+            'modified' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
         ]);
         $peerId = (int) $db->lastInsertId();
 
@@ -412,15 +358,19 @@ class ActorLifecycleTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $addKey2 = new AddKey($canonical, $keypair2->getPublicKey());
         $akm2 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
             ->addKey('public-key', SymmetricKey::generate());
         $bundle2 = $handler->handle($addKey2->encrypt($akm2, $latestRoot), $keypair1, $akm2, $latestRoot);
-        $encrypted2 = $handler->hpkeEncrypt($bundle2, $serverHpke->encapsKey, $serverHpke->cs);
+        $encrypted2 = $handler->hpkeEncrypt($bundle2, $encapsKey, $serverHpke->cs);
         $protocol->addKey($encrypted2, $canonical);
         $this->assertNotInTransaction();
 
@@ -428,13 +378,13 @@ class ActorLifecycleTest extends TestCase
         $db->safeQuery("DELETE FROM pkd_merkle_leaf_rewrapped_keys");
 
         // 3. Revoke key2 (signed by key1)
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $revokeKey = new RevokeKey($canonical, $keypair2->getPublicKey());
         $akm = new AttributeKeyMap();
         $akm->addKey('actor', SymmetricKey::generate());
         $akm->addKey('public-key', SymmetricKey::generate());
         $bundle = $handler->handle($revokeKey->encrypt($akm, $latestRoot), $keypair1, $akm, $latestRoot);
-        $encrypted = $handler->hpkeEncrypt($bundle, $serverHpke->encapsKey, $serverHpke->cs);
+        $encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs);
         $protocol->revokeKey($encrypted, $canonical);
 
         // 4. Verify rewrapped keys
@@ -443,23 +393,7 @@ class ActorLifecycleTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
-     * @throws CertaintyException
+     * @throws Throwable
      */
     public function testFireproofWithPeerRewrapping(): void
     {
@@ -485,8 +419,8 @@ class ActorLifecycleTest extends TestCase
                 (new IncrementalTree([], $config->getParams()->hashAlgo))->toJson()
             ),
             'latestroot' => '',
-            'created' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
-            'modified' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
+            'created' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
+            'modified' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
         ]);
         $peerId = (int) $db->lastInsertId();
 
@@ -506,40 +440,37 @@ class ActorLifecycleTest extends TestCase
         // 3. Fireproof
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
-        $fireproof = new \FediE2EE\PKD\Crypto\Protocol\Actions\Fireproof($canonical, new DateTimeImmutable(), $keypair->getPublicKey());
+        $fireproof = new Fireproof($canonical, new DateTimeImmutable());
         $akm = new AttributeKeyMap();
         $akm->addKey('actor', SymmetricKey::generate());
         $akm->addKey('public-key', SymmetricKey::generate());
         $bundle = $handler->handle($fireproof->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
-        $encrypted = $handler->hpkeEncrypt($bundle, $serverHpke->encapsKey, $serverHpke->cs);
-        $protocol->fireproof($encrypted, $canonical);
+        $encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs);
+        try {
+            $protocol->fireproof($encrypted, $canonical);
+            self::fail('An unrelated public-key attribute key must be rejected');
+        } catch (ProtocolException $e) {
+            $this->assertStringContainsString('Unexpected encryption key', $e->getMessage());
+        }
+        $this->assertSame($latestRoot, $merkleState->getLatestRoot());
 
-        // 4. Verify rewrapped keys
+        $akm = new AttributeKeyMap()->addRandomKey('actor');
+        $bundle = $handler->handle($fireproof->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
+        $protocol->fireproof($handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs), $canonical);
+
         $rewrapped = $db->run("SELECT * FROM pkd_merkle_leaf_rewrapped_keys WHERE peer = ?", $peerId);
-        $this->assertNotEmpty($rewrapped, 'Rewrapped keys should have been stored for the peer after fireproof');
+        $this->assertSame(['actor'], array_column($rewrapped, 'pkdattrname'));
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
-     * @throws CertaintyException
+     * @throws Throwable
      */
     public function testAddAuxDataWithPeerRewrapping(): void
     {
@@ -565,8 +496,8 @@ class ActorLifecycleTest extends TestCase
                 (new IncrementalTree([], $config->getParams()->hashAlgo))->toJson()
             ),
             'latestroot' => '',
-            'created' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
-            'modified' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
+            'created' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
+            'modified' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
         ]);
         $peerId = (int) $db->lastInsertId();
 
@@ -586,15 +517,19 @@ class ActorLifecycleTest extends TestCase
         // 3. Add AuxData
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
-        $addAuxData = new \FediE2EE\PKD\Crypto\Protocol\Actions\AddAuxData($canonical, 'test-v1', 'some data');
+        $addAuxData = new AddAuxData($canonical, 'test-v1', 'some data');
         $akm = new AttributeKeyMap();
         $akm->addKey('actor', SymmetricKey::generate());
         $akm->addKey('aux-data', SymmetricKey::generate());
         $bundle = $handler->handle($addAuxData->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
-        $encrypted = $handler->hpkeEncrypt($bundle, $serverHpke->encapsKey, $serverHpke->cs);
+        $encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs);
         $protocol->addAuxData($encrypted, $canonical);
 
         // 4. Verify rewrapped keys
@@ -604,12 +539,12 @@ class ActorLifecycleTest extends TestCase
         // 5. Revoke AuxData
         $db->safeQuery("DELETE FROM pkd_merkle_leaf_rewrapped_keys");
         $latestRoot2 = $merkleState->getLatestRoot();
-        $revokeAuxData = new \FediE2EE\PKD\Crypto\Protocol\Actions\RevokeAuxData($canonical, 'test-v1', 'some data');
+        $revokeAuxData = new RevokeAuxData($canonical, 'test-v1', 'some data');
         $akm2 = new AttributeKeyMap();
         $akm2->addKey('actor', SymmetricKey::generate());
         $akm2->addKey('aux-data', SymmetricKey::generate());
         $bundle2 = $handler->handle($revokeAuxData->encrypt($akm2, $latestRoot2), $keypair, $akm2, $latestRoot2);
-        $encrypted2 = $handler->hpkeEncrypt($bundle2, $serverHpke->encapsKey, $serverHpke->cs);
+        $encrypted2 = $handler->hpkeEncrypt($bundle2, $encapsKey, $serverHpke->cs);
         $protocol->revokeAuxData($encrypted2, $canonical);
 
         // Verify rewrapped keys again
@@ -618,36 +553,11 @@ class ActorLifecycleTest extends TestCase
     }
 
     /**
-     * @return void
-     * @throws ArrayKeyException
-     * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws BundleException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws ConcurrentException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testAddAndRevoke(): void
     {
-        Handler::setWebFinger(new PKDCryptoWebFinger());
+        Handler::setWebFinger(new PKDCryptoWebFinger($this->getMockClient()));
         [$actorId, $canonical] = $this->makeDummyActor('example.net');
 
         // Generate key pair for alice
@@ -664,9 +574,13 @@ class ActorLifecycleTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = Table::FIRST_MESSAGE_ROOT;
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 1. AddKey (self-signed)
@@ -678,7 +592,7 @@ class ActorLifecycleTest extends TestCase
         $bundle1 = $handler->handle($encryptedMsg1, $keypair1, $akm1, $latestRoot1);
         $encryptedForServer1 = $handler->hpkeEncrypt(
             $bundle1,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $this->assertNotInTransaction();
@@ -706,7 +620,10 @@ class ActorLifecycleTest extends TestCase
         $this->assertIsArray($body);
         $this->assertArrayHasKey('public-keys', $body);
         $this->assertCount(1, $body['public-keys']);
-        $this->assertSame($keypair1->getPublicKey()->toString(), $body['public-keys'][0]['public-key']);
+        $this->assertSame(
+            Payload::wireKey($keypair1->getPublicKey()),
+            $body['public-keys'][0]['public-key']
+        );
 
         // 2. RevokeKeyThirdParty (uses revocation token to revoke last key)
         $revocation = new Revocation();
@@ -724,11 +641,11 @@ class ActorLifecycleTest extends TestCase
         // Verify with HTTP request
         $response = $actorHandler->handle($request);
         $this->assertNotInTransaction();
-        $this->assertSame(404, $response->getStatusCode());
+        $this->assertSame(200, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertIsArray($body);
-        $this->assertArrayHasKey('error', $body);
-        $this->assertSame('Actor not found or has no registered public keys', $body['error']);
+        $this->assertSame([], $body['public-keys']);
+        $this->assertSame('2', $body['tree-size']);
         $this->assertNotInTransaction();
     }
 }

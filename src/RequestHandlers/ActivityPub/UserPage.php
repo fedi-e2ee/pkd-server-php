@@ -47,7 +47,10 @@ class UserPage implements RequestHandlerInterface
     {
         $params = $this->config()->getParams();
         $requested = $request->getAttribute('user_id');
-        if (!is_string($requested) || !hash_equals($params->actorUsername, $requested)) {
+        if (!is_string($requested)) {
+            return $this->error('User not found', 404);
+        }
+        if (!hash_equals($params->actorUsername, $requested)) {
             return $this->error('User not found', 404);
         }
 

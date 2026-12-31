@@ -84,7 +84,7 @@ class WrappedEncryptedRow extends EncryptedRow
         return $this->engine->getBackend()->encrypt(
             $key->getRawKey(),
             $this->getExtensionKey(),
-            AAD::field($fieldName)->canonicalize()
+            AAD::literal($fieldName)->canonicalize()
         );
     }
 
@@ -102,7 +102,7 @@ class WrappedEncryptedRow extends EncryptedRow
         $unwrapped = $this->engine->getBackend()->decrypt(
             $wrapped,
             $this->getExtensionKey(),
-            AAD::field($fieldName)->canonicalize()
+            AAD::literal($fieldName)->canonicalize()
         );
         return new SymmetricKey($unwrapped);
     }

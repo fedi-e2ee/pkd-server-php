@@ -3,38 +3,43 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
 use Exception;
-use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
-use FediE2EE\PKD\Crypto\Protocol\{
-    Cosignature,
-    HistoricalRecord
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    SecretKey,
+    SymmetricKey
 };
 use FediE2EE\PKD\Crypto\Merkle\{
     IncrementalTree,
     Tree
 };
-use FediE2EE\PKD\Crypto\{
-    AttributeEncryption\AttributeKeyMap,
-    Protocol\Handler,
-    SecretKey,
-    SymmetricKey
-};
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    HistoryCosign,
-    HistoryView
+use FediE2EE\PKD\Crypto\Protocol\{
+    Actions\AddKey,
+    Cosignature,
+    Handler,
+    HistoricalRecord
 };
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
+    Dependency\SigningKeys,
     Dependency\WrappedEncryptedRow,
     Math,
     Meta\Params,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
+};
+use FediE2EE\PKDServer\RequestHandlers\Api\{
+    HistoryCosign,
+    HistoryView
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -48,10 +53,9 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
 use GuzzleHttp\Psr7\Response;
 use ParagonIE\ConstantTime\Base64UrlSafe;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
@@ -82,6 +86,7 @@ use Throwable;
 #[UsesClass(Math::class)]
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(Peer::class)]
+#[UsesClass(SigningKeys::class)]
 class HistoryViewTest extends TestCase
 {
     use ConfigTrait;
@@ -104,9 +109,13 @@ class HistoryViewTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -118,7 +127,7 @@ class HistoryViewTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $protocol->addKey($encryptedForServer, $canonical);
@@ -147,6 +156,8 @@ class HistoryViewTest extends TestCase
         $this->assertArrayHasKey('message', $body);
         $this->assertArrayHasKey('merkle-root', $body);
         $this->assertSame($newRoot, $body['merkle-root']);
+        $cache = new AppCache($config, 'api:history-view');
+        $this->assertTrue($cache->has($cache->deriveKey($newRoot . ':' . $newRoot)));
         $this->assertArrayHasKey('rewrapped-keys', $body);
         $this->assertArrayHasKey('witnesses', $body);
         $this->assertIsArray($body['witnesses']);
@@ -262,9 +273,13 @@ class HistoryViewTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -276,11 +291,26 @@ class HistoryViewTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $protocol->addKey($encryptedForServer, $canonical);
         $newRoot = $merkleState->getLatestRoot();
+
+        $reflector = new ReflectionClass(HistoryView::class);
+        $viewHandler = $reflector->newInstanceWithoutConstructor();
+        $viewHandler->injectConfig($config);
+        $constructor = $reflector->getConstructor();
+        if ($constructor) {
+            $constructor->invoke($viewHandler);
+        }
+
+        $request = $this->makeGetRequest('/api/history/view/' . urlencode($newRoot));
+        $request = $request->withAttribute('hash', $newRoot);
+        $before = $viewHandler->handle($request);
+        $this->assertSame(200, $before->getStatusCode());
+        $initial = json_decode($before->getBody()->getContents(), true);
+        $this->assertSame([], $initial['witnesses']);
 
         // Create a witness keypair and register it
         $witnessSK = SecretKey::generate();
@@ -304,16 +334,12 @@ class HistoryViewTest extends TestCase
         foreach ($allHashes as $record) {
             $cosign = new Cosignature($tree);
             $thisRoot = $record['merkle-root'];
-            $hist = new HistoricalRecord(
-                $record['encrypted-message'],
-                $record['publickeyhash'],
-                $record['signature'],
-            );
+            $hist = HistoricalRecord::fromArray($record);
             $cosign->append($hist, $thisRoot);
 
             // When we reach our target root, create the cosignature
             if ($thisRoot === $newRoot) {
-                $cosigned = $cosign->cosign($witnessSK, $config->getParams()->hostname);
+                $cosigned = $cosign->cosign($witnessSK, $config->getParams()->logUrl);
 
                 // Setup cosign handler and submit
                 $reflector = new ReflectionClass(HistoryCosign::class);
@@ -339,16 +365,6 @@ class HistoryViewTest extends TestCase
         $this->assertNotNull($targetRoot, 'Should have found target root');
 
         // Now verify HistoryView returns the witness
-        $reflector = new ReflectionClass(HistoryView::class);
-        $viewHandler = $reflector->newInstanceWithoutConstructor();
-        $viewHandler->injectConfig($config);
-        $constructor = $reflector->getConstructor();
-        if ($constructor) {
-            $constructor->invoke($viewHandler);
-        }
-
-        $request = $this->makeGetRequest('/api/history/view/' . urlencode($newRoot));
-        $request = $request->withAttribute('hash', $newRoot);
         $response = $viewHandler->handle($request);
 
         $this->assertSame(200, $response->getStatusCode());

@@ -6,8 +6,10 @@ use Laminas\Diactoros\{
     Response,
     Stream
 };
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\UriInterface;
+use Psr\Http\Message\{
+    ResponseInterface,
+    UriInterface
+};
 
 /**
  * Abstracts an HTTP Redirect

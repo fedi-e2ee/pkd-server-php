@@ -3,8 +3,10 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Config;
 
 use FediE2EE\PKDServer\RateLimit\DefaultRateLimiting;
-use FediE2EE\PKDServer\RateLimit\Storage\Filesystem;
-use FediE2EE\PKDServer\RateLimit\Storage\Redis;
+use FediE2EE\PKDServer\RateLimit\Storage\{
+    Filesystem,
+    Redis
+};
 use FediE2EE\PKDServer\ServerConfig;
 
 /* Defer to local config (if applicable) */

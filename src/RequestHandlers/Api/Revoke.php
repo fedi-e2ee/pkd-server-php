@@ -2,11 +2,23 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
+use Exception;
+use GuzzleHttp\Exception\GuzzleException;
+use FediE2EE\PKD\Crypto\{
+    HttpSignature,
+    Protocol\CanonicalJson
+};
 use FediE2EE\PKD\Crypto\Exceptions\{
     BundleException,
     CryptoException,
-    JsonException,
+    InputException,
     NotImplementedException
+};
+use FediE2EE\PKDServer\{
+    Interfaces\LimitingHandlerInterface,
+    Meta\Route,
+    Protocol,
+    Traits\ReqTrait
 };
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
@@ -15,24 +27,23 @@ use FediE2EE\PKDServer\Exceptions\{
     ProtocolException,
     TableException
 };
-use DateMalformedStringException;
-use FediE2EE\PKDServer\{
-    Interfaces\LimitingHandlerInterface,
-    Meta\Route,
-    Protocol,
-    Traits\ReqTrait
-};
 use JsonException as BaseJsonException;
 use Laminas\Diactoros\Response;
 use Override;
-use ParagonIE\HPKE\HPKEException;
-use Random\RandomException;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
+use Psr\SimpleCache\InvalidArgumentException;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
 };
 use Psr\Http\Server\RequestHandlerInterface;
+use Random\RandomException;
+use RangeException;
 use SodiumException;
+use Throwable;
 
 class Revoke implements RequestHandlerInterface, LimitingHandlerInterface
 {
@@ -50,16 +61,15 @@ class Revoke implements RequestHandlerInterface, LimitingHandlerInterface
 
     /**
      * @throws BaseJsonException
-     * @throws BundleException
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws HPKEException
-     * @throws JsonException
+     * @throws GuzzleException
+     * @throws InvalidArgumentException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
-     * @throws ProtocolException
+     * @throws PQCryptoCompatException
      * @throws RandomException
      * @throws SodiumException
      * @throws TableException
@@ -68,15 +78,57 @@ class Revoke implements RequestHandlerInterface, LimitingHandlerInterface
     #[Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $body = (string) $request->getBody();
-        if ($this->protocol->revokeKeyThirdParty($body)) {
-            return $this->json([
-                '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
-                'time' => $this->time(),
-            ]);
+        if ($request->getMethod() !== 'POST') {
+            return $this->error('Expected a POST request', 405);
         }
-        // We just return an empty response for now:
-        return new Response('php://memory', 204);
+        try {
+            $body = CanonicalJson::object((string) $request->getBody());
+        } catch (Throwable) {
+            return $this->error('Invalid revocation request');
+        }
+        try {
+            if (($body->{'!pkd-context'} ?? null) !== 'fedi-e2ee:v1/api/revoke') {
+                return $this->error('Invalid revocation request');
+            }
+            if (!is_string($body->{'current-time'} ?? null)) {
+                return $this->error('Invalid revocation request');
+            }
+            if ((string) (int) $body->{'current-time'} !== $body->{'current-time'}) {
+                return $this->error('Invalid revocation request');
+            }
+            if (!is_string($body->{'revocation-token'} ?? null)) {
+                return $this->error('Invalid revocation request');
+            }
+            if ($request->hasHeader('Signature') || $request->hasHeader('Signature-Input')) {
+                // A revocation can be submitted by anyone. Resolve the optional HTTP signer independently.
+                $input = $request->getHeaderLine('Signature-Input');
+                if (preg_match_all('~;keyid="(https://[^"\\\\\s]+)"~', $input, $matches) !== 1) {
+                    return $this->error('Expected one HTTPS signing key identifier', 401);
+                }
+                try {
+                    $actor = explode('#', $matches[1][0], 2)[0];
+                    $key = $this->webfinger()->getPublicKey($actor);
+                    if (!(new HttpSignature())->verifyBody($key, $request)) {
+                        return $this->error('Invalid HTTP signature', 401);
+                    }
+                } catch (Exception) {
+                    return $this->error('Invalid HTTP signature', 401);
+                }
+            }
+            $this->protocol->revokeKeyThirdParty(self::jsonEncode([
+                'action' => 'RevokeKeyThirdParty',
+                'revocation-token' => $body->{'revocation-token'},
+            ]));
+        } catch (CryptoException|BundleException|ProtocolException|InputException|RangeException|SodiumException $e) {
+            return $this->signResponse(
+                new Response(
+                    'php://memory',
+                    204,
+                    ['Content-Type' => 'application/json']
+                )
+            );
+        }
+        return $this->json(['!pkd-context' => 'fedi-e2ee:v1/api/revoke', 'time' => $this->time()]);
     }
 
     #[Override]

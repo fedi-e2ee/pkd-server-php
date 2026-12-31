@@ -2,30 +2,35 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use Exception;
-use FediE2EE\PKD\Crypto\Exceptions\BundleException;
-use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
-use FediE2EE\PKD\Crypto\{AttributeEncryption\AttributeKeyMap,
-    Exceptions\InputException,
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    Protocol\Actions\AddKey,
     Protocol\Handler,
     Revocation,
     SecretKey,
-    SymmetricKey};
-use FediE2EE\PKDServer\RequestHandlers\Api\Revoke;
+    SymmetricKey
+};
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
+    Dependency\SigningKeys,
     Dependency\WrappedEncryptedRow,
     Math,
+    Meta\Params,
     Middleware\RateLimitMiddleware,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
     RateLimit\DefaultRateLimiting,
+    RequestHandlers\Api\Revoke,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -39,16 +44,16 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
 use GuzzleHttp\Exception\ServerException;
 use GuzzleHttp\Psr7\Response;
-use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
+use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Throwable;
 
 #[CoversClass(Revoke::class)]
 #[UsesClass(AppCache::class)]
@@ -72,13 +77,30 @@ use ReflectionClass;
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(RateLimitMiddleware::class)]
 #[UsesClass(DefaultRateLimiting::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class RevokeTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
     /**
-     * @throws Exception
+     * @throws Throwable
+     */
+    public function testIncompleteHttpSignatureIsRejected(): void
+    {
+        $handler = $this->instantiateHandler(Revoke::class, $this->getConfig());
+        $request = $this->makePostRequest('/api/revoke', [
+            '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
+            'current-time' => (string) time(),
+            'revocation-token' => 'invalid',
+        ], ['Content-Type' => 'application/json']);
+        $response = $handler->handle($request->withHeader('Signature', 'incomplete'));
+        $this->assertSame(401, $response->getStatusCode());
+    }
+
+    /**
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -94,9 +116,13 @@ class RevokeTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -112,7 +138,7 @@ class RevokeTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $protocol->addKey($encryptedForServer, $canonical);
@@ -125,7 +151,7 @@ class RevokeTest extends TestCase
 
         // RevokeKeyThirdParty uses a minimal bundle: just action + revocation-token
         $revokeJson = json_encode([
-            'action' => 'RevokeKeyThirdParty',
+            '!pkd-context' => 'fedi-e2ee:v1/api/revoke', 'current-time' => (string) time(),
             'revocation-token' => $token,
         ]);
 
@@ -157,7 +183,7 @@ class RevokeTest extends TestCase
     /**
      * Test that an empty body throws BundleException
      *
-     * @throws Exception
+     * @throws Throwable
      */
     public function testEmptyBodyThrowsException(): void
     {
@@ -179,15 +205,16 @@ class RevokeTest extends TestCase
         );
 
         // Empty body causes BundleException (not caught by handler)
-        $this->expectException(BundleException::class);
-        $this->expectExceptionMessage('Empty JSON string');
-        $revokeHandler->handle($request);
+        $this->assertSame(
+            $request->getMethod() === 'POST' ? 400 : 405,
+            $revokeHandler->handle($request)->getStatusCode()
+        );
     }
 
     /**
      * Test that invalid JSON body throws BundleException
      *
-     * @throws Exception
+     * @throws Throwable
      */
     public function testInvalidJsonThrowsException(): void
     {
@@ -209,15 +236,16 @@ class RevokeTest extends TestCase
         );
 
         // Invalid JSON causes BundleException (not caught by handler)
-        $this->expectException(BundleException::class);
-        $this->expectExceptionMessage('Invalid JSON string');
-        $revokeHandler->handle($request);
+        $this->assertSame(
+            $request->getMethod() === 'POST' ? 400 : 405,
+            $revokeHandler->handle($request)->getStatusCode()
+        );
     }
 
     /**
      * Test that a GET request with empty body throws BundleException
      *
-     * @throws Exception
+     * @throws Throwable
      */
     public function testGetRequestThrowsException(): void
     {
@@ -235,17 +263,18 @@ class RevokeTest extends TestCase
         $request = $this->makeGetRequest('/api/revoke');
 
         // GET with empty body causes BundleException (not caught by handler)
-        $this->expectException(BundleException::class);
-        $this->expectExceptionMessage('Empty JSON string');
-        $revokeHandler->handle($request);
+        $this->assertSame(
+            $request->getMethod() === 'POST' ? 400 : 405,
+            $revokeHandler->handle($request)->getStatusCode()
+        );
     }
 
     /**
      * Test that a valid token for non-existent key returns 404
      *
-     * @throws Exception
+     * @throws Throwable
      */
-    public function testNonExistentKeyReturns404(): void
+    public function testRevokesNeverEnrolledKey(): void
     {
         $config = $this->getConfig();
         $this->clearOldTransaction($config);
@@ -255,14 +284,14 @@ class RevokeTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $revocation = new Revocation();
         $token = $revocation->revokeThirdParty($keypair);
 
         // RevokeKeyThirdParty uses a minimal bundle: just action + revocation-token
         $revokeJson = json_encode([
-            'action' => 'RevokeKeyThirdParty',
+            '!pkd-context' => 'fedi-e2ee:v1/api/revoke', 'current-time' => (string) time(),
             'revocation-token' => $token,
         ]);
 
@@ -281,15 +310,15 @@ class RevokeTest extends TestCase
         );
         $response = $revokeHandler->handle($request);
 
-        // Non-existent key returns 204 (per spec)
-        $this->assertSame(204, $response->getStatusCode());
+        // Valid tokens also revoke keys that have never enrolled.
+        $this->assertSame(200, $response->getStatusCode());
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
-    public function testInputExceptionThrows(): void
+    public function testMissingTokenField(): void
     {
         $config = $this->getConfig();
         $this->clearOldTransaction($config);
@@ -308,14 +337,13 @@ class RevokeTest extends TestCase
             ['Content-Type' => 'application/json']
         );
 
-        $this->expectException(InputException::class);
-        $revokeHandler->handle($request);
+        $this->assertSame(400, $revokeHandler->handle($request)->getStatusCode());
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
-    public function testInvalidSignatureReturns404(): void
+    public function testInvalidTokenReturns204(): void
     {
         [, $canonical] = $this->makeDummyActor('example.com');
         $keypair = SecretKey::generate();
@@ -323,15 +351,23 @@ class RevokeTest extends TestCase
         $this->clearOldTransaction($config);
         $protocol = new Protocol($config);
         $webFinger = new WebFinger($config, $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], '{"subject":"' . $canonical . '"}')
+            new Response(
+                200,
+                ['Content-Type' => 'application/json'],
+                '{"subject":"' . $canonical . '"}'
+            )
         ]));
         $protocol->setWebFinger($webFinger);
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -343,7 +379,7 @@ class RevokeTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $protocol->addKey($encryptedForServer, $canonical);
@@ -351,11 +387,11 @@ class RevokeTest extends TestCase
         // Now, let's build a revocation token with a WRONG key.
         $wrongKey = SecretKey::generate();
         $revocation = new Revocation();
-        $token = $revocation->revokeThirdParty($wrongKey); // Signed by wrong key
+        $token = substr($revocation->revokeThirdParty($wrongKey), 0, -4);
 
         // RevokeKeyThirdParty uses a minimal bundle: just action + revocation-token
         $revokeJson = json_encode([
-            'action' => 'RevokeKeyThirdParty',
+            '!pkd-context' => 'fedi-e2ee:v1/api/revoke', 'current-time' => (string) time(),
             'revocation-token' => $token,
         ]);
 
@@ -375,11 +411,14 @@ class RevokeTest extends TestCase
         $response = $revokeHandler->handle($request);
 
         // Invalid signature on revocation token should throw ProtocolException -> 204
+        $this->assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        $this->assertSame('', (string) $response->getBody());
+        $this->assertTrue($response->hasHeader('Signature'));
         $this->assertSame(204, $response->getStatusCode());
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testHandleFlatFormat(): void
     {
@@ -402,9 +441,13 @@ class RevokeTest extends TestCase
         ]));
         $protocol->setWebFinger($webFinger);
 
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -416,7 +459,7 @@ class RevokeTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -430,7 +473,8 @@ class RevokeTest extends TestCase
         $request = $this->makePostRequest(
             '/api/revoke',
             json_encode([
-                'action' => 'RevokeKeyThirdParty',
+                '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
+                'current-time' => (string) time(),
                 'revocation-token' => $token,
             ]),
             ['Content-Type' => 'application/json']

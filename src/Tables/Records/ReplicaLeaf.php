@@ -2,14 +2,21 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tables\Records;
 
-use FediE2EE\PKD\Crypto\Merkle\InclusionProof;
-use FediE2EE\PKD\Crypto\UtilTrait;
-use FediE2EE\PKDServer\Meta\RecordForTable;
-use FediE2EE\PKDServer\Tables\ReplicaHistory;
-use FediE2EE\PKDServer\Traits\TableRecordTrait;
+use FediE2EE\PKD\Crypto\{
+    Exceptions\CryptoException,
+    Merkle\InclusionProof,
+    Protocol\LogEntry,
+    UtilTrait
+};
+use FediE2EE\PKDServer\{
+    Meta\RecordForTable,
+    Tables\ReplicaHistory,
+    Traits\TableRecordTrait
+};
 use JsonException;
+use ParagonIE\ConstantTime\Base64UrlSafe;
 use SodiumException;
-use function is_null, sodium_hex2bin;
+use function is_null;
 
 #[RecordForTable(ReplicaHistory::class)]
 final class ReplicaLeaf
@@ -64,14 +71,16 @@ final class ReplicaLeaf
 
     /**
      * @api
+     *
      * @throws SodiumException
+     * @throws CryptoException
      */
     public function serializeForMerkle(): string
     {
-        return $this->preAuthEncode([
+        return (new LogEntry(
             sodium_hex2bin($this->contentHash),
-            sodium_hex2bin($this->signature),
-            sodium_hex2bin($this->publicKeyHash),
-        ]);
+            Base64UrlSafe::decodeNoPadding($this->signature),
+            sodium_hex2bin($this->publicKeyHash)
+        ))->encode();
     }
 }

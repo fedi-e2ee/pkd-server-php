@@ -15,6 +15,7 @@ use FediE2EE\PKDServer\Exceptions\{
     FetchException
 };
 use ParagonIE\Certainty\Exception\CertaintyException;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\SimpleCache\InvalidArgumentException;
 use SodiumException;
@@ -35,10 +36,11 @@ trait ActivityStreamsTrait
      * @throws InvalidArgumentException
      * @throws NotImplementedException
      * @throws SodiumException
+     * @throws MLDSAInternalException
      */
     public function getVerifiedStream(ServerRequestInterface $message): ActivityStream
     {
-        $body = $message->getBody()->getContents();
+        $body = (string) $message->getBody();
         if (!$body) {
             throw new ActivityPubException('Empty message received');
         }
@@ -55,7 +57,7 @@ trait ActivityStreamsTrait
         // Ensure HTTP Signature is valid
         $publicKey = $this->webfinger()->getPublicKey($decoded->actor);
         $sig = new HttpSignature();
-        if (!$sig->verify($publicKey, $message)) {
+        if (!$sig->verifyBody($publicKey, $message)) {
             throw new ActivityPubException('Invalid HTTP Signature');
         }
         return ActivityStream::fromDecoded($decoded);

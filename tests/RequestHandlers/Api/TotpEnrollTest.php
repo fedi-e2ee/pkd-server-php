@@ -2,47 +2,43 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
 use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
-    Protocol\Handler,
-    Protocol\HPKEAdapter,
     SecretKey,
     SymmetricKey,
     UtilTrait
 };
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException,
-    ParserException
-};
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    TotpEnroll
+use FediE2EE\PKD\Crypto\Protocol\{
+    Actions\AddKey,
+    Handler,
+    HPKEAdapter,
+    ProtocolPayload
 };
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
-    Dependency\EasyDBHandler,
-    Dependency\HPKE,
-    Dependency\InjectConfigStrategy,
-    Dependency\WrappedEncryptedRow,
     Math,
+    Meta\Params,
     Middleware\RateLimitMiddleware,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
     RateLimit\DefaultRateLimiting,
+    RequestHandlers\Api\TotpEnroll,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait
 };
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    TableException
+use FediE2EE\PKDServer\Dependency\{
+    EasyDBHandler,
+    HPKE,
+    InjectConfigStrategy,
+    SigningKeys,
+    WrappedEncryptedRow
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -51,35 +47,29 @@ use FediE2EE\PKDServer\Tables\{
     PublicKeys,
     TOTP
 };
-use FediE2EE\PKDServer\Traits\TOTPTrait;
 use FediE2EE\PKDServer\Tables\Records\{
     Actor,
     ActorKey,
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
+use FediE2EE\PKDServer\Traits\{
+    ConfigTrait,
+    TOTPTrait
+};
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use Laminas\Diactoros\{
     ServerRequest,
     StreamFactory
 };
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
+use ParagonIE\ConstantTime\Base64UrlSafe;
+use PHPUnit\Framework\Attributes\{
+    CoversClass,
+    DataProvider,
+    UsesClass
 };
-use ParagonIE\ConstantTime\{
-    Base32,
-    Base64UrlSafe
-};
-use ParagonIE\HPKE\HPKEException;
-use PHPUnit\Framework\Attributes\{CoversClass, DataProvider, UsesClass};
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(TotpEnroll::class)]
 #[UsesClass(WebFinger::class)]
@@ -107,6 +97,8 @@ use SodiumException;
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(RateLimitMiddleware::class)]
 #[UsesClass(DefaultRateLimiting::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class TotpEnrollTest extends TestCase
 {
     use ConfigTrait;
@@ -114,28 +106,30 @@ class TotpEnrollTest extends TestCase
     use TOTPTrait;
     use UtilTrait;
 
+    /**
+     * @throws Throwable
+     */
+    public function testMissingHttpSignature(): void
+    {
+        $this->assertUnsignedTotpRejected(
+            TotpEnroll::class,
+            'enroll',
+            'enrollment',
+            [
+                'otp-current' => 'example',
+                'otp-previous' => 'example',
+                'totp-secret' => 'example',
+            ]
+        );
+    }
+
     public function setUp(): void
     {
         $this->config = $GLOBALS['pkdConfig'];
     }
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -158,8 +152,12 @@ class TotpEnrollTest extends TestCase
         $config = $this->getConfig();
         $protocol = new Protocol($config);
         $this->clearOldTransaction($config);
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         $addKey = new AddKey($canonical, $keypair->getPublicKey());
@@ -170,7 +168,7 @@ class TotpEnrollTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $result = $protocol->addKey($encryptedForServer, $canonical);
@@ -179,17 +177,17 @@ class TotpEnrollTest extends TestCase
         $keyId = $result->keyID;
 
         // Generate TOTP secret and codes
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         $otpCurrent = self::generateTOTP($totpSecret);
         $otpPrevious = self::generateTOTP($totpSecret, time() - 30);
 
         // Encrypt the TOTP secret for the server
         $hpke = $this->config->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/enroll')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $totpSecret
         );
-        $encodedSecret = Base32::encode($encryptedSecret);
+        $encodedSecret = $encryptedSecret;
 
         // Prepare enrollment request
         $enrollment = [
@@ -200,13 +198,9 @@ class TotpEnrollTest extends TestCase
             'otp-previous' => $otpPrevious,
             'totp-secret' => $encodedSecret,
         ];
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/enroll',
-            'action',
-            'TOTP-Enroll',
-            'message',
-            json_encode($enrollment, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/enroll', 'action' => 'TOTP-Enroll',
+            'enrollment' => (object) $enrollment,
         ]);
         $signature = $keypair->sign($messageToSign);
 
@@ -227,7 +221,7 @@ class TotpEnrollTest extends TestCase
         )
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         // Assertions
         $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
@@ -253,7 +247,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing actor-id returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingActorId(): void
     {
@@ -274,7 +268,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
@@ -284,7 +278,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing key-id returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingKeyId(): void
     {
@@ -305,7 +299,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -313,7 +307,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing otp-current returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingOtpCurrent(): void
     {
@@ -334,7 +328,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -342,7 +336,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing otp-previous returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingOtpPrevious(): void
     {
@@ -363,7 +357,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -371,7 +365,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing totp-secret returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingTotpSecret(): void
     {
@@ -392,7 +386,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -400,7 +394,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing action returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingAction(): void
     {
@@ -421,7 +415,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -429,7 +423,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing current-time returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingCurrentTime(): void
     {
@@ -450,7 +444,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -458,7 +452,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that missing !pkd-context returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testMissingPkdContext(): void
     {
@@ -479,7 +473,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -487,7 +481,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that invalid JSON returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testInvalidJson(): void
     {
@@ -495,7 +489,7 @@ class TotpEnrollTest extends TestCase
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream('not valid json'));
         $this->clearOldTransaction($this->config);
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
@@ -505,7 +499,7 @@ class TotpEnrollTest extends TestCase
     /**
      * Test that stale timestamp returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testStaleTimestamp(): void
     {
@@ -521,16 +515,16 @@ class TotpEnrollTest extends TestCase
         $this->ensureMerkleStateUnlocked();
         $keyId = $result->keyID;
 
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         $otpCurrent = self::generateTOTP($totpSecret);
         $otpPrevious = self::generateTOTP($totpSecret, time() - 30);
 
         $hpke = $this->config->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/enroll')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $totpSecret
         );
-        $encodedSecret = Base32::encode($encryptedSecret);
+        $encodedSecret = $encryptedSecret;
 
         // Use a stale timestamp (1 hour ago)
         $staleTime = (string) (time() - 3600);
@@ -543,13 +537,9 @@ class TotpEnrollTest extends TestCase
             'otp-previous' => $otpPrevious,
             'totp-secret' => $encodedSecret,
         ];
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/enroll',
-            'action',
-            'TOTP-Enroll',
-            'message',
-            json_encode($enrollment, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/enroll', 'action' => 'TOTP-Enroll',
+            'enrollment' => (object) $enrollment,
         ]);
         $signature = $keypair->sign($messageToSign);
 
@@ -564,18 +554,18 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
         $this->assertArrayHasKey('error', $responseBody);
-        $this->assertStringContainsString('stale', strtolower($responseBody['error']));
+        $this->assertStringContainsString('stale', strtolower($responseBody['message']));
     }
 
     /**
      * Test that invalid signature returns error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testInvalidSignature(): void
     {
@@ -592,16 +582,16 @@ class TotpEnrollTest extends TestCase
         $this->ensureMerkleStateUnlocked();
         $keyId = $result->keyID;
 
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         $otpCurrent = self::generateTOTP($totpSecret);
         $otpPrevious = self::generateTOTP($totpSecret, time() - 30);
 
         $hpke = $this->config->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/enroll')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $totpSecret
         );
-        $encodedSecret = Base32::encode($encryptedSecret);
+        $encodedSecret = $encryptedSecret;
 
         $enrollment = [
             'actor-id' => $canonical,
@@ -614,13 +604,9 @@ class TotpEnrollTest extends TestCase
 
         // Use a different key to create an invalid signature
         $wrongKey = SecretKey::generate();
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/enroll',
-            'action',
-            'TOTP-Enroll',
-            'message',
-            json_encode($enrollment),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/enroll', 'action' => 'TOTP-Enroll',
+            'enrollment' => (object) $enrollment,
         ]);
         $invalidSignature = $wrongKey->sign($messageToSign);
 
@@ -636,17 +622,17 @@ class TotpEnrollTest extends TestCase
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
 
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertSame(400, $response->getStatusCode());
         $this->assertArrayHasKey('error', $body);
-        $this->assertSame('Invalid signature', $body['error']);
+        $this->assertSame('Invalid signature', $body['message']);
     }
 
     /**
      * Test that invalid TOTP codes return 406 error.
      *
-     * @throws DependencyException
+     * @throws Throwable
      */
     public function testInvalidTotpCodes(): void
     {
@@ -662,17 +648,17 @@ class TotpEnrollTest extends TestCase
         $this->ensureMerkleStateUnlocked();
         $keyId = $result->keyID;
 
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         // Use wrong OTP codes
         $wrongOtpCurrent = '00000000';
         $wrongOtpPrevious = '00000000';
 
         $hpke = $this->config->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/enroll')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $totpSecret
         );
-        $encodedSecret = Base32::encode($encryptedSecret);
+        $encodedSecret = $encryptedSecret;
 
         $enrollment = [
             'actor-id' => $canonical,
@@ -682,13 +668,9 @@ class TotpEnrollTest extends TestCase
             'otp-previous' => $wrongOtpPrevious,
             'totp-secret' => $encodedSecret,
         ];
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/enroll',
-            'action',
-            'TOTP-Enroll',
-            'message',
-            json_encode($enrollment, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/enroll', 'action' => 'TOTP-Enroll',
+            'enrollment' => (object) $enrollment,
         ]);
         $signature = $keypair->sign($messageToSign);
 
@@ -703,7 +685,7 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame(406, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
@@ -711,18 +693,7 @@ class TotpEnrollTest extends TestCase
     }
 
     /**
-     * @throws DependencyException
-     * @throws InvalidArgumentException
-     * @throws SodiumException
-     * @throws RandomException
-     * @throws CryptoException
-     * @throws HPKEException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws TableException
-     * @throws CertaintyException
+     * @throws Throwable
      */
     public function testInvalidTotpCodesIndividually(): void
     {
@@ -739,16 +710,16 @@ class TotpEnrollTest extends TestCase
         $this->ensureMerkleStateUnlocked();
         $keyId = $result->keyID;
 
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         $otpCurrent = self::generateTOTP($totpSecret);
         $otpPrevious = self::generateTOTP($totpSecret, time() - 30);
 
         $hpke = $this->config->getHPKE();
-        $encryptedSecret = new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/enroll')->seal(
+        $encryptedSecret = new HPKEAdapter($hpke->cs)->seal(
             $hpke->getEncapsKey(),
             $totpSecret
         );
-        $encodedSecret = Base32::encode($encryptedSecret);
+        $encodedSecret = $encryptedSecret;
 
         // Case 1: otp-current is invalid
         $enrollment = [
@@ -759,7 +730,12 @@ class TotpEnrollTest extends TestCase
             'otp-previous' => $otpPrevious,
             'totp-secret' => $encodedSecret,
         ];
-        $this->executeEnrollAndAssertError($keypair, $enrollment, 406, 'Invalid TOTP codes');
+        $this->executeEnrollAndAssertError(
+            $keypair,
+            $enrollment,
+            406,
+            'Invalid TOTP codes'
+        );
 
         // Case 2: otp-previous is invalid
         $enrollment = [
@@ -770,13 +746,16 @@ class TotpEnrollTest extends TestCase
             'otp-previous' => '00000000', // INVALID
             'totp-secret' => $encodedSecret,
         ];
-        $this->executeEnrollAndAssertError($keypair, $enrollment, 406, 'Invalid TOTP codes');
+        $this->executeEnrollAndAssertError(
+            $keypair,
+            $enrollment,
+            406,
+            'Invalid TOTP codes'
+        );
     }
 
     /**
-     * @throws DependencyException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     private function executeEnrollAndAssertError(
         SecretKey $sk,
@@ -784,13 +763,9 @@ class TotpEnrollTest extends TestCase
         int $expectedStatus,
         string $expectedError
     ): void {
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/enroll',
-            'action',
-            'TOTP-Enroll',
-            'message',
-            json_encode($enrollment, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/enroll', 'action' => 'TOTP-Enroll',
+            'enrollment' => (object) $enrollment,
         ]);
         $signature = $sk->sign($messageToSign);
 
@@ -805,11 +780,11 @@ class TotpEnrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/enroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
 
         $this->assertSame($expectedStatus, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
-        $this->assertSame($expectedError, $responseBody['error']);
+        $this->assertSame($expectedError, $responseBody['message']);
     }
 
     public static function deletedKeysProvider(): array
@@ -907,33 +882,24 @@ class TotpEnrollTest extends TestCase
         ];
     }
 
+    /**
+     * @throws Throwable
+     */
     #[DataProvider("deletedKeysProvider")]
     public function testMissingFields(array $data): void
     {
         $request = $this->makePostRequest('/api/totp/enroll', $data);
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpEnroll::class);
         $this->assertSame(400, $response->getStatusCode());
         $body = $response->getBody()->getContents();
         $decoded = json_decode($body, true);
         $this->assertIsArray($decoded);
         $this->assertArrayHasKey('error', $decoded);
-        $this->assertSame('Missing required fields', $decoded['error']);
+        $this->assertSame('Missing required fields', $decoded['message']);
     }
+
     /**
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testEnrollNonIncreasingCodes(): void
     {
@@ -949,17 +915,17 @@ class TotpEnrollTest extends TestCase
         $this->ensureMerkleStateUnlocked();
         $keyId = $result->keyID;
 
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         $otpCurrent = self::generateTOTP($totpSecret);
         // Use SAME code for both
         $otpPrevious = $otpCurrent;
 
         $hpke = $this->config->getHPKE();
-        $encryptedSecret = (new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/enroll'))->seal(
+        $encryptedSecret = (new HPKEAdapter($hpke->cs))->seal(
             $hpke->getEncapsKey(),
             $totpSecret
         );
-        $encodedSecret = Base32::encode($encryptedSecret);
+        $encodedSecret = $encryptedSecret;
 
         $enrollment = [
             'actor-id' => $canonical,
@@ -970,6 +936,11 @@ class TotpEnrollTest extends TestCase
             'totp-secret' => $encodedSecret,
         ];
 
-        $this->executeEnrollAndAssertError($keypair, $enrollment, 406, 'TOTP codes must be increasing');
+        $this->executeEnrollAndAssertError(
+            $keypair,
+            $enrollment,
+            406,
+            'TOTP codes must be increasing'
+        );
     }
 }

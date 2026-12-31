@@ -2,46 +2,37 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
+use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
 use FediE2EE\PKDServer\{
-    AppCache,
+    Interfaces\HttpCacheInterface,
+    Meta\Route,
     Protocol\KeyWrapping,
-};
-use FediE2EE\PKD\Crypto\Exceptions\{
-    BundleException,
-    CryptoException,
-    InputException,
-    JsonException,
-    NotImplementedException
+    Tables\MerkleState,
+    Traits\HttpCacheTrait,
+    Traits\SnapshotTrait
 };
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
     DependencyException,
     TableException
 };
-use FediE2EE\PKDServer\Interfaces\HttpCacheInterface;
-use FediE2EE\PKDServer\Tables\MerkleState;
 use JsonException as BaseJsonException;
-use ParagonIE\ConstantTime\Base64UrlSafe;
-use ParagonIE\HPKE\HPKEException;
-use Psr\SimpleCache\InvalidArgumentException;
-use SodiumException;
-use TypeError;
-use FediE2EE\PKDServer\Meta\Route;
-use FediE2EE\PKDServer\Traits\HttpCacheTrait;
 use Override;
+use ParagonIE\ConstantTime\Base64UrlSafe;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
 };
 use Psr\Http\Server\RequestHandlerInterface;
-use function is_null;
+use SodiumException;
+use TypeError;
 
 class HistoryView implements RequestHandlerInterface, HttpCacheInterface
 {
     use HttpCacheTrait;
+    use SnapshotTrait;
 
     protected MerkleState $merkleState;
-    protected ?AppCache $cache = null;
 
     /**
      * @throws DependencyException
@@ -65,15 +56,10 @@ class HistoryView implements RequestHandlerInterface, HttpCacheInterface
 
     /**
      * @throws BaseJsonException
-     * @throws BundleException
-     * @throws CryptoException
      * @throws DependencyException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
-     * @throws JsonException
      * @throws NotImplementedException
      * @throws SodiumException
+     * @throws TableException
      */
     #[Route("/api/history/view/{hash}")]
     #[Override]
@@ -83,34 +69,37 @@ class HistoryView implements RequestHandlerInterface, HttpCacheInterface
         if (empty($hash)) {
             return $this->error('No hash provided', 400);
         }
-        // Cache the history view response (hot path for replication)
-        $response = $this->getCache()->cacheJson(
-            $hash,
-            function () use ($hash) {
-                $leaf = $this->merkleState->getLeafByRoot($hash);
-                if (is_null($leaf)) {
-                    return null;
+        return $this->snapshot(function () use ($hash) {
+            $leaf = $this->merkleState->getLeafByRoot($hash);
+            if (!$leaf) {
+                if ($hash === $this->config()->getParams()->getEmptyTreeRoot()) {
+                    return $this->json([
+                        '!pkd-context' => 'fedi-e2ee:v1/api/history/view',
+                        'tree-size' => '0',
+                        'merkle-root' => $hash,
+                        'witnesses' => $this->merkleState->getCosignatures(null),
+                    ]);
                 }
-                [$message, $rewrappedKeys] = (new KeyWrapping($this->config()))
-                    ->decryptAndGetRewrapped($hash, $leaf->wrappedKeys);
-                $leafPk = $leaf->primaryKey;
-                return [
-                    '!pkd-context' => 'fedi-e2ee:v1/api/history/view',
-                    'created' => $leaf->created,
-                    'dir-publickeyhash' => Base64UrlSafe::encodeUnpadded(sodium_hex2bin($leaf->publicKeyHash)),
-                    'dir-signature' => $leaf->signature,
-                    'encrypted-message' => $leaf->contents,
-                    'inclusion-proof' => $leaf->inclusionProof,
-                    'message' => $message,
-                    'merkle-root' => $hash,
-                    'rewrapped-keys' => $rewrappedKeys,
-                    'witnesses' => is_null($leafPk) ? [] : $this->merkleState->getCosignatures($leafPk),
-                ];
+                return $this->error('Unknown record root', 404);
             }
-        );
-        if (is_null($response)) {
-            return $this->error('Not found', 404);
-        }
-        return $this->json($response);
+            // Only the proof is immutable for a given head. Disclosures and witnesses can change.
+            $head = $this->merkleState->getLatestRoot();
+            $proof = $this->getCache()->cacheJson(
+                $head . ':' . $hash,
+                fn () => $this->merkleState->proof($hash, $this->merkleState->tree())
+            );
+            [$message, $rewrappedKeys] = (new KeyWrapping($this->config()))
+                ->decryptAndGetRewrapped($hash, $leaf->wrappedKeys);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/history/view',
+                'created' => $leaf->created,
+                'dir-publickeyhash' => Base64UrlSafe::encodeUnpadded(sodium_hex2bin($leaf->publicKeyHash)),
+                'dir-signature' => $leaf->signature,
+                'encrypted-message' => $leaf->contents,
+                'message' => $message,
+                'rewrapped-keys' => $rewrappedKeys,
+                'witnesses' => $this->merkleState->getCosignatures($leaf->primaryKey),
+            ] + $proof);
+        });
     }
 }

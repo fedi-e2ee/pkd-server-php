@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Fuzzing;
 
+use Exception;
 use FediE2EE\PKD\Crypto\Merkle\{
     InclusionProof,
     IncrementalTree,
@@ -34,7 +35,7 @@ $config->setTarget(function (string $input): void {
                 assert(is_string($inclusionProof->proof));
             }
         }
-    } catch (TypeError|\Exception) {
+    } catch (TypeError|Exception) {
         // Expected for malformed data
     }
 
@@ -44,7 +45,7 @@ $config->setTarget(function (string $input): void {
         assert(is_string($tree->toJson()));
         assert(is_string($tree->getRoot()));
         assert(is_string($tree->getEncodedRoot()));
-    } catch (TypeError|RangeException|\Exception) {
+    } catch (TypeError|RangeException|Exception) {
         // Expected for malformed data
     }
 
@@ -56,7 +57,7 @@ $config->setTarget(function (string $input): void {
         // Verify round-trip
         $from = IncrementalTree::fromJson(Base64UrlSafe::decodeNoPadding($encoded));
         assert($from instanceof IncrementalTree);
-    } catch (TypeError|RangeException|\Exception) {
+    } catch (TypeError|RangeException|Exception) {
         // Expected for malformed data
     }
 
@@ -84,7 +85,7 @@ $config->setTarget(function (string $input): void {
                 $tree->verifyInclusionProof($root, $leaves[0], $proof);
             }
         }
-    } catch (TypeError|\Exception) {
+    } catch (TypeError|Exception) {
         // Expected for edge cases
     }
 
@@ -110,7 +111,7 @@ $config->setTarget(function (string $input): void {
                 $tree->verifyInclusionProof($root, $chunk, $proof);
             }
         }
-    } catch (TypeError|\Exception) {
+    } catch (TypeError|Exception) {
         // Expected for edge cases
     }
 });

@@ -3,34 +3,39 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
 use Exception;
-use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
 use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
+    Protocol\Actions\AddKey,
     Protocol\Handler,
+    Protocol\ProtocolPayload,
     SecretKey,
     SymmetricKey,
     UtilTrait
 };
-use ParagonIE\PQCrypto\Compat;
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    TotpDisenroll
-};
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
-    Dependency\EasyDBHandler,
-    Dependency\InjectConfigStrategy,
-    Dependency\WrappedEncryptedRow,
     Math,
+    Meta\Params,
     Middleware\RateLimitMiddleware,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
     RateLimit\DefaultRateLimiting,
+    RequestHandlers\Api\TotpDisenroll,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait
+};
+use FediE2EE\PKDServer\Dependency\{
+    EasyDBHandler,
+    InjectConfigStrategy,
+    SigningKeys,
+    WrappedEncryptedRow
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -39,20 +44,30 @@ use FediE2EE\PKDServer\Tables\{
     PublicKeys,
     TOTP
 };
-use FediE2EE\PKDServer\Traits\TOTPTrait;
 use FediE2EE\PKDServer\Tables\Records\{
     Actor,
     ActorKey,
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
-use Laminas\Diactoros\ServerRequest;
-use Laminas\Diactoros\StreamFactory;
+use FediE2EE\PKDServer\Traits\{
+    ConfigTrait,
+    TOTPTrait
+};
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
+use Laminas\Diactoros\{
+    ServerRequest,
+    StreamFactory
+};
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use PHPUnit\Framework\Attributes\{CoversClass, DataProvider, UsesClass};
+use ParagonIE\PQCrypto\Compat;
+use PHPUnit\Framework\Attributes\{
+    CoversClass,
+    DataProvider,
+    UsesClass
+};
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 #[CoversClass(TotpDisenroll::class)]
 #[UsesClass(WebFinger::class)]
@@ -79,6 +94,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(RateLimitMiddleware::class)]
 #[UsesClass(DefaultRateLimiting::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class TotpDisenrollTest extends TestCase
 {
     use ConfigTrait;
@@ -86,13 +103,26 @@ class TotpDisenrollTest extends TestCase
     use TOTPTrait;
     use UtilTrait;
 
+    /**
+     * @throws Throwable
+     */
+    public function testMissingHttpSignature(): void
+    {
+        $this->assertUnsignedTotpRejected(
+            TotpDisenroll::class,
+            'disenroll',
+            'disenrollment',
+            ['otp' => 'example']
+        );
+    }
+
     public function setUp(): void
     {
         $this->config = $GLOBALS['pkdConfig'];
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -115,8 +145,12 @@ class TotpDisenrollTest extends TestCase
         $config = $this->getConfig();
         $protocol = new Protocol($config);
         $this->clearOldTransaction($config);
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         $addKey = new AddKey($canonical, $keypair->getPublicKey());
@@ -127,7 +161,7 @@ class TotpDisenrollTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $result = $protocol->addKey($encryptedForServer, $canonical);
@@ -136,7 +170,7 @@ class TotpDisenrollTest extends TestCase
         $this->assertObjectHasProperty('keyID', $result);
 
         // Create TOTP Secret:
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
 
         // $domain = parse_url($canonical)['host'];
         $domain = 'disenroll-example.com';
@@ -153,13 +187,9 @@ class TotpDisenrollTest extends TestCase
             'key-id' => $result->keyID,
             'otp' => $otpCurrent,
         ];
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/disenroll',
-            'action',
-            'TOTP-Disenroll',
-            'message',
-            json_encode($disenrollment, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/disenroll', 'action' => 'TOTP-Disenroll',
+            'disenrollment' => (object) $disenrollment,
         ]);
         $signature = $keypair->sign($messageToSign);
 
@@ -180,7 +210,7 @@ class TotpDisenrollTest extends TestCase
         )
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         // Validate the HTTP response
         $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
@@ -218,7 +248,7 @@ class TotpDisenrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/disenroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
@@ -247,7 +277,7 @@ class TotpDisenrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/disenroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -274,7 +304,7 @@ class TotpDisenrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/disenroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -301,7 +331,7 @@ class TotpDisenrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/disenroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -328,7 +358,7 @@ class TotpDisenrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/disenroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -355,7 +385,7 @@ class TotpDisenrollTest extends TestCase
         $request = new ServerRequest([], [], '/api/totp/disenroll', 'POST')
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
     }
@@ -371,7 +401,7 @@ class TotpDisenrollTest extends TestCase
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream('not valid json'));
         $this->clearOldTransaction($this->config());
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         $this->assertSame(400, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
@@ -379,7 +409,7 @@ class TotpDisenrollTest extends TestCase
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testInvalidSignature(): void
     {
@@ -402,8 +432,12 @@ class TotpDisenrollTest extends TestCase
         $config = $this->getConfig();
         $protocol = new Protocol($config);
         $this->clearOldTransaction($config);
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         $addKey = new AddKey($canonical, $keypair->getPublicKey());
@@ -414,7 +448,7 @@ class TotpDisenrollTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $result = $protocol->addKey($encryptedForServer, $canonical);
@@ -423,7 +457,7 @@ class TotpDisenrollTest extends TestCase
         $this->assertObjectHasProperty('keyID', $result);
 
         // Create TOTP Secret:
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
 
         // $domain = parse_url($canonical)['host'];
         $domain = 'invalid-sig-disenroll-example.com';
@@ -440,13 +474,9 @@ class TotpDisenrollTest extends TestCase
             'key-id' => $result->keyID,
             'otp' => $otpCurrent,
         ];
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/disenroll',
-            'action',
-            'TOTP-Disenroll',
-            'message',
-            json_encode($disenrollment, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/disenroll', 'action' => 'TOTP-Disenroll',
+            'disenrollment' => (object) $disenrollment,
         ]);
         $signature = $keypair->sign($messageToSign);
         $signature ^= str_repeat("\xFF", Compat::MLDSA44_SIGNATURE_BYTES);
@@ -468,13 +498,13 @@ class TotpDisenrollTest extends TestCase
         )
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         // Validate the HTTP response
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertSame(400, $response->getStatusCode());
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringStartsWith('Invalid signature', $body['error']);
+        $this->assertStringStartsWith('Invalid signature', $body['message']);
     }
 
 
@@ -539,22 +569,25 @@ class TotpDisenrollTest extends TestCase
         ];
     }
 
+    /**
+     * @throws Throwable
+     */
     #[DataProvider("deletedKeysProvider")]
     public function testMissingFields(array $data): void
     {
         $request = $this->makePostRequest('/api/totp/disenroll', $data);
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
         $this->assertSame(400, $response->getStatusCode());
         $body = $response->getBody()->getContents();
         $decoded = json_decode($body, true);
         $this->assertIsArray($decoded);
         $this->assertArrayHasKey('error', $decoded);
-        $this->assertSame('Missing required fields', $decoded['error']);
+        $this->assertSame('Missing required fields', $decoded['message']);
     }
     /**
      * Test that a timestamp outside the acceptable window returns error.
      *
-     * @throws Exception
+     * @throws Throwable
      */
     public function testTimestampOutsideWindow(): void
     {
@@ -577,8 +610,12 @@ class TotpDisenrollTest extends TestCase
         $config = $this->getConfig();
         $protocol = new Protocol($config);
         $this->clearOldTransaction($config);
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         $addKey = new AddKey($canonical, $keypair->getPublicKey());
@@ -589,7 +626,7 @@ class TotpDisenrollTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $result = $protocol->addKey($encryptedForServer, $canonical);
@@ -598,7 +635,7 @@ class TotpDisenrollTest extends TestCase
         $this->assertObjectHasProperty('keyID', $result);
 
         // Create TOTP Secret
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         $domain = 'timestamp-test-example.com';
 
         // Save the secret
@@ -611,13 +648,10 @@ class TotpDisenrollTest extends TestCase
             'key-id' => $result->keyID,
             'otp' => $otpCurrent,
         ];
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/disenroll',
-            'action',
-            'TOTP-Disenroll',
-            'message',
-            json_encode($disenrollment, JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/disenroll',
+            'action' => 'TOTP-Disenroll',
+            'disenrollment' => (object) $disenrollment,
         ]);
         $signature = $keypair->sign($messageToSign);
 
@@ -638,7 +672,7 @@ class TotpDisenrollTest extends TestCase
         )
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($body)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         // Should return 400 error for timestamp outside window
         $this->assertSame(400, $response->getStatusCode());
@@ -651,7 +685,7 @@ class TotpDisenrollTest extends TestCase
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testDisenrollReplay(): void
     {
@@ -667,8 +701,12 @@ class TotpDisenrollTest extends TestCase
         $config = $this->getConfig();
         $protocol = new Protocol($config);
         $this->clearOldTransaction($config);
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         $addKey = new AddKey($canonical, $keypair->getPublicKey());
@@ -679,7 +717,7 @@ class TotpDisenrollTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $result = $protocol->addKey($encryptedForServer, $canonical);
@@ -687,7 +725,7 @@ class TotpDisenrollTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Create TOTP Secret:
-        $totpSecret = random_bytes(20);
+        $totpSecret = random_bytes(32);
         $domain = 'replay-disenroll-example.com';
         $table->saveSecret($domain, $totpSecret);
 
@@ -705,13 +743,9 @@ class TotpDisenrollTest extends TestCase
             'current-time' => (string) time(),
             'disenrollment' => $disenrollment,
         ];
-        $messageToSign = $this->preAuthEncode([
-            '!pkd-context',
-            'fedi-e2ee:v1/api/totp/disenroll',
-            'action',
-            'TOTP-Disenroll',
-            'message',
-            json_encode($disenrollment, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_SLASHES),
+        $messageToSign = ProtocolPayload::totpInput((object) [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/disenroll', 'action' => 'TOTP-Disenroll',
+            'disenrollment' => (object) $disenrollment,
         ]);
         $message['signature'] = Base64UrlSafe::encodeUnpadded($keypair->sign($messageToSign));
 
@@ -728,11 +762,11 @@ class TotpDisenrollTest extends TestCase
         )
             ->withHeader('Content-Type', 'application/json')
             ->withBody(new StreamFactory()->createStream(json_encode($message)));
-        $response = $this->dispatchRequest($request);
+        $response = $this->sendTotpRequest($request, TotpDisenroll::class);
 
         // Validate the HTTP response: should be 403 Forbidden because OTP already used
         $this->assertSame(403, $response->getStatusCode());
         $responseBody = json_decode((string) $response->getBody(), true);
-        $this->assertSame('TOTP code already used', $responseBody['error']);
+        $this->assertSame('TOTP code already used', $responseBody['message']);
     }
 }

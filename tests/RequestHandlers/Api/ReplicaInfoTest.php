@@ -2,50 +2,42 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use FediE2EE\PKDServer\ActivityPub\{
-    ActivityStream,
-    WebFinger
-};
-use DateMalformedStringException;
-use FediE2EE\PKDServer\Dependency\{
-    EasyDBHandler,
-    WrappedEncryptedRow
-};
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException,
-    ParserException
-};
-use FediE2EE\PKD\Crypto\Protocol\{
-    Actions\AddKey,
-    Handler,
-    ProtocolMessageInterface
-};
-use GuzzleHttp\Exception\ServerException;
-use FediE2EE\PKD\Crypto\{Merkle\InclusionProof, SecretKey, SymmetricKey};
-use GuzzleHttp\Psr7\Response;
-use FediE2EE\PKDServer\Protocol\{
-    KeyWrapping,
-    Payload,
-    RewrapConfig
-};
-use FediE2EE\PKDServer\{AppCache,
+use FediE2EE\PKD\Crypto\SecretKey;
+use FediE2EE\PKDServer\{
+    AppCache,
+    Exceptions\DependencyException,
+    Exceptions\TableException,
     Math,
+    Meta\Params,
     Protocol,
-    RequestHandlers\Api\ReplicaInfo,
     Scheduled\Witness,
     ServerConfig,
     Table,
     TableCache,
     Tests\HttpTestTrait,
-    Traits\ConfigTrait};
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    TableException
+    Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\ActivityPub\{
+    ActivityStream,
+    WebFinger
+};
+use FediE2EE\PKDServer\Dependency\{
+    EasyDBHandler,
+    SigningKeys,
+    WrappedEncryptedRow
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    ReplayState,
+    RewrapConfig
+};
+use FediE2EE\PKDServer\RequestHandlers\Api\{
+    History,
+    HistorySince,
+    HistoryView,
+    ListKeys,
+    ReplicaInfo
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -66,27 +58,16 @@ use FediE2EE\PKDServer\Tables\Records\{
     ReplicaActor,
     ReplicaLeaf
 };
-use JsonException as BaseJsonException;
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\HPKE\HPKEException;
 use PHPUnit\Framework\Attributes\{
-    AllowMockObjectsWithoutExpectations,
-    BeforeClass,
     CoversClass,
     UsesClass
 };
-use PHPUnit\Framework\MockObject\Exception;
+use ParagonIE\Certainty\Exception\CertaintyException;
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
+use Psr\Http\Message\ResponseInterface;
+use ReflectionException;
 use SodiumException;
+use Throwable;
 
 #[CoversClass(ReplicaInfo::class)]
 #[UsesClass(ActivityStream::class)]
@@ -117,337 +98,222 @@ use SodiumException;
 #[UsesClass(Math::class)]
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(Peer::class)]
+#[UsesClass(History::class)]
+#[UsesClass(HistorySince::class)]
+#[UsesClass(HistoryView::class)]
+#[UsesClass(ListKeys::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(ReplayState::class)]
+#[UsesClass(SigningKeys::class)]
 class ReplicaInfoTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
-    public string $replicaId = '';
+    private Peer $peer;
+    private string $actor = 'https://example.com/users/alice';
+    private string $root;
+    private ResponseInterface $view;
+
+    /**
+     * @throws Throwable
+     */
+    public function setUp(): void
+    {
+        TableCache::instance()->clearCache();
+        $this->config = clone $this->getConfig();
+        $this->truncateTables();
+        $peersTable = $this->table('Peers');
+        if (!($peersTable instanceof Peers)) {
+            $this->fail('dependency violation');
+        }
+        $peersTable->create(
+            $this->config->getSigningKeys()->publicKey,
+            'source.example',
+            false,
+            true
+        );
+        $this->addKeyForActor(
+            $this->actor,
+            SecretKey::generate(),
+            new Protocol($this->config),
+            $this->config
+        );
+        $this->root = $this->table('MerkleState')->getLatestRoot();
+        $request = $this->makeGetRequest('/api/history');
+        $head = $this->instantiateHandler(History::class, $this->config)->handle($request);
+        $since = $this->instantiateHandler(HistorySince::class, $this->config)
+            ->handle(
+                $request->withAttribute(
+                    'hash',
+                    $this->config->getParams()->getEmptyTreeRoot())
+            );
+        $this->view = $this->instantiateHandler(HistoryView::class, $this->config)
+            ->handle(
+                $request->withAttribute('hash', $this->root)
+            );
+        (new Witness($this->config, $this->getMockClient([$head, $since])))->run();
+        $this->assertSame(
+            $this->root,
+            $peersTable->getPeerByUniqueId($this->peer->uniqueId)->latestRoot
+        );
+    }
 
     public function tearDown(): void
     {
         TableCache::instance()->clearCache();
     }
 
-    public function injectTable(string $name, Table $table): void
-    {
-        TableCache::instance()->storeTable($name, $table);
-    }
-    public array $dummy = [];
-
     /**
-     * @throws CacheException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
+     * @throws CertaintyException
      * @throws DependencyException
+     * @throws ReflectionException
      * @throws SodiumException
      * @throws TableException
      */
-    #[BeforeClass]
-    public function beforeTests(): void
+    public function testHistoryEndpoints(): void
     {
-        $hpke = $this->config()->getHPKE();
-        $this->truncateTables();
-
-        // First, create a new peer that we replicate.
-        // For simplicity, we replicate ourselves!
-        $peersTable = $this->table('Peers');
-        if (!($peersTable instanceof Peers)) {
-            $this->fail('peers table is not the right type');
-        }
-        /** @var Peer $newPeer */
-        $newPeer = $peersTable->create(
-            $this->config->getSigningKeys()->publicKey,
-            'localhost',
-            false,
-            true,
-            RewrapConfig::from($hpke->cs, $hpke->encapsKey)
+        /** @var ReplicaInfo $handler */
+        $handler = $this->instantiateHandler(ReplicaInfo::class, $this->config);
+        $request = $this->makeGetRequest('/')->withAttribute('replica_id', $this->peer->uniqueId);
+        $head = json_decode((string) $handler->history($request)->getBody(), true);
+        $this->assertSame('1', $head['tree-size']);
+        $this->assertSame('fedi-e2ee:v1/api/history', $head['!pkd-context']);
+        $this->assertIsString($head['current-time']);
+        $this->assertSame([], $head['witnesses']);
+        $this->assertSame($this->root, $head['merkle-root']);
+        $this->config->withHttpClient($this->getMockClient([$this->view, $this->view]));
+        $since = json_decode((string) $handler->historySince($request->withAttribute(
+            'hash',
+            $this->config->getParams()->getEmptyTreeRoot()
+        ))->getBody(), true);
+        $this->assertSame($this->root, $since['records'][0]['merkle-root']);
+        $view = json_decode(
+            (string) $handler->historyView($request->withAttribute('hash', $this->root))->getBody(),
+            true
         );
-        $this->replicaId = $newPeer->uniqueId;
-
-        // Now, let's make sure we have some records stored:
-        [$canonical, $sk] = $this->makeAndStoreDummyActor();
-
-        // Next, let's kick off replication:
-        try {
-            $witness = new Witness($this->config);
-        } catch (ServerException $ex) {
-            $this->markTestSkipped($ex->getMessage());
+        $original = json_decode((string) $this->view->getBody(), true);
+        $this->assertSame($original['created'], $head['created']);
+        $this->assertSame('fedi-e2ee:v1/api/history/since', $since['!pkd-context']);
+        $this->assertIsString($since['current-time']);
+        $this->assertSame($original['message'], $since['records'][0]['message']);
+        $this->assertNull($since['records'][0]['rewrapped-keys']);
+        $this->assertSame('fedi-e2ee:v1/api/history/view', $view['!pkd-context']);
+        $this->assertSame([], $view['witnesses']);
+        $this->assertNull($view['rewrapped-keys']);
+        $fields = ['entry', 'record-root', 'tree-size', 'merkle-root', 'leaf-index', 'inclusion-proof', 'message'];
+        foreach ($fields as $field) {
+            $this->assertSame($original[$field], $view[$field]);
         }
-        $witness->run();
-
-        // Now let's store the dummy info:
-        $this->dummy = [$canonical, $sk];
     }
 
     /**
-     * @throws CacheException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
+     * @throws CertaintyException
      * @throws DependencyException
+     * @throws ReflectionException
      * @throws SodiumException
      * @throws TableException
+     */
+    public function testActorEndpoints(): void
+    {
+        /** @var ReplicaInfo $handler */
+        $handler = $this->instantiateHandler(ReplicaInfo::class, $this->config);
+        $request = $this->makeGetRequest('/')
+            ->withAttribute('replica_id', $this->peer->uniqueId)
+            ->withAttribute('actor_id', $this->actor);
+        $sourceList = $this->instantiateHandler(ListKeys::class, $this->config)
+            ->handle($request);
+        $this->config->withHttpClient($this->getMockClient([
+            $this->view,
+            $sourceList,
+            $this->view,
+            $sourceList,
+            $this->view,
+            $this->view,
+            $this->view,
+        ]));
+        $list = json_decode((string) $handler->actorKeys($request)->getBody(), true);
+        $this->assertSame('1', $list['tree-size']);
+        $this->assertSame('fedi-e2ee:v1/api/actor/get-keys', $list['!pkd-context']);
+        $this->assertSame($this->actor, $list['actor-id']);
+        $key = $list['public-keys'][0];
+        $this->assertSame($this->root, $key['record-root']);
+        $this->assertSame(
+            json_decode((string) $sourceList->getBody(), true)['public-keys'][0]['key-id'],
+            $key['key-id']
+        );
+        $item = json_decode(
+            (string) $handler->actorKey($request->withAttribute('key_id', $key['key-id']))->getBody(),
+            true
+        );
+        $this->assertSame($key['entry'], $item['entry']);
+        $this->assertSame('fedi-e2ee:v1/api/actor/key-info', $item['!pkd-context']);
+        $this->assertSame($key['public-key'], $item['public-key']);
+        $this->assertNull($item['revoked']);
+        $this->assertNull($item['revoke-root']);
+        $aux = json_decode((string) $handler->actorAuxiliary($request)->getBody(), true);
+        $this->assertSame([], $aux['auxiliary']);
+        $this->assertSame($this->root, $aux['merkle-root']);
+        $this->assertSame(
+            404,
+            $handler->actorAuxiliaryItem(
+                $request->withAttribute('aux_data_id', 'unknown')
+            )->getStatusCode()
+        );
+        $response = $handler->actor($request);
+        $this->assertSame(200, $response->getStatusCode());
+        $info = json_decode((string) $response->getBody(), true);
+        $this->assertSame('fedi-e2ee:v1/api/actor/info', $info['!pkd-context']);
+        $this->assertSame($this->actor, $info['actor-id']);
+        $this->assertSame(1, $info['count-keys']);
+        $this->assertSame(0, $info['count-aux']);
+        $this->config->getDb()->update(
+            'pkd_merkle_leaves',
+            ['wrappedkeys' => null],
+            ['root' => $this->root]
+        );
+        $shredded = $this->instantiateHandler(HistoryView::class, $this->config)
+            ->handle($request->withAttribute('hash', $this->root));
+        $this->config->withHttpClient($this->getMockClient([$shredded, $shredded]));
+        $view = json_decode(
+            (string) $handler->historyView(
+                $request->withAttribute('hash', $this->root)
+            )->getBody(),
+            true
+        );
+        $this->assertNull($view['message']);
+        $this->assertSame($key['entry'], $view['entry']);
+        $this->assertSame(503, $handler->actorKeys($request)->getStatusCode());
+    }
+
+    /**
+     * @throws ReflectionException
      */
     public function testHandle(): void
     {
-        if (empty($this->replicaId)) {
-            $this->beforeTests();
-        }
-
-        $request = $this->makeGetRequest('/api/replicas/' . $this->replicaId)
-            ->withAttribute('replica_id', $this->replicaId);
-        $replicaInfoHandler = new ReplicaInfo();
-        $response = $replicaInfoHandler->handle($request);
-
-        $this->assertSame(200, $response->getStatusCode());
-        $contents = $response->getBody()->getContents();
-        $decoded = json_decode($contents, true);
-
-        $this->assertArrayHasKey('!pkd-context', $decoded);
-        $this->assertArrayHasKey('time', $decoded);
-        $this->assertArrayHasKey('replica-urls', $decoded);
-        $this->assertIsString($decoded['!pkd-context']);
-        $this->assertIsString($decoded['time']);
-        $this->assertIsArray($decoded['replica-urls']);
-        $this->assertSame('fedi-e2ee:v1/api/replica-info', $decoded['!pkd-context']);
-
-        $encoded = urlencode($this->replicaId);
-        $this->assertContains('/api/replicas/' . $encoded . '/actor/:actor_id', $decoded['replica-urls']);
-        $this->assertContains('/api/replicas/' . $encoded . '/actor/:actor_id/keys', $decoded['replica-urls']);
-        $this->assertContains('/api/replicas/' . $encoded . '/actor/:actor_id/keys/key/:key_id', $decoded['replica-urls']);
-        $this->assertContains('/api/replicas/' . $encoded . '/actor/:actor_id/auxiliary', $decoded['replica-urls']);
-        $this->assertContains('/api/replicas/' . $encoded . '/actor/:actor_id/auxiliary/:aux_data_id', $decoded['replica-urls']);
-        $this->assertContains('/api/replicas/' . $encoded . '/history', $decoded['replica-urls']);
-        $this->assertContains('/api/replicas/' . $encoded . '/history/since/:last_hash', $decoded['replica-urls']);
-    }
-
-    public function testHistoryEndpoints(): void
-    {
-        if (empty($this->replicaId)) {
-            $this->beforeTests();
-        }
-        $peer = $this->table('Peers')->getPeerByUniqueId($this->replicaId);
-        $historyTable = $this->table('ReplicaHistory');
-
-        // Insert root0 first
-        $leaf0 = $historyTable->createLeaf([
-            'merkle-root' => 'root0',
-            'publickeyhash' => 'pkh0',
-            'contenthash' => 'ch0',
-            'signature' => 'sig0',
-            'encrypted-message' => 'msg0',
-            'created' => date('Y-m-d H:i:s'),
-        ], 'cosig0', new InclusionProof(0, []));
-        $historyTable->save($peer, $leaf0);
-
-        // Then insert root1
-        $leaf = $historyTable->createLeaf([
-            'merkle-root' => 'root1',
-            'publickeyhash' => 'pkh1',
-            'contenthash' => 'ch1',
-            'signature' => 'sig1',
-            'encrypted-message' => 'msg1',
-            'created' => date('Y-m-d H:i:s'),
-        ], 'cosig1', new InclusionProof(1, []));
-        $historyTable->save($peer, $leaf);
-
-        $request = $this->makeGetRequest('/api/replicas/' . $this->replicaId . '/history')
-            ->withAttribute('replica_id', $this->replicaId);
-        $handler = new ReplicaInfo();
-        $response = $handler->history($request);
-
-        $this->assertSame(200, $response->getStatusCode());
-        $decoded = json_decode($response->getBody()->getContents(), true);
-        $this->assertIsArray($decoded);
-        $this->assertIsString($decoded['!pkd-context']);
-        $this->assertSame('fedi-e2ee:v1/api/replica/history', $decoded['!pkd-context']);
-        $this->assertIsArray($decoded['records']);
-        $this->assertSame($this->replicaId, $decoded['replica-id']);
-        $this->assertGreaterThanOrEqual(2, count($decoded['records']));
-        $this->assertSame('root1', $decoded['records'][0]['merkle-root']);
-
-        // Test historySince
-        $requestSince = $this->makeGetRequest('/api/replicas/' . $this->replicaId . '/history/since/root0')
-            ->withAttribute('replica_id', $this->replicaId)
-            ->withAttribute('hash', new class() {
-                public function __toString(): string
-                {
-                    return 'root0';
-                }
-            });
-
-        $responseSince = $handler->historySince($requestSince);
-        $this->assertSame(200, $responseSince->getStatusCode());
-        $decodedSince = json_decode($responseSince->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/replica/history', $decodedSince['!pkd-context']);
-        $this->assertSame($this->replicaId, $decodedSince['replica-id']);
-        $this->assertCount(1, $decodedSince['records']);
-        $this->assertSame('root1', $decodedSince['records'][0]['merkle-root']);
-    }
-
-    /**
-     * @throws CacheException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
-     * @throws TableException
-     * @throws BaseJsonException
-     * @throws Exception
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     */
-    #[AllowMockObjectsWithoutExpectations]
-    public function testActorEndpoints(): void
-    {
-        if (empty($this->replicaId)) {
-            $this->beforeTests();
-        }
-        $peer = $this->table('Peers')->getPeerByUniqueId($this->replicaId);
-        /** @var ReplicaActors $replicaActors */
-        $replicaActors = $this->table('ReplicaActors');
-
-        $akm = new AttributeKeyMap();
-        $akm->addKey('actor', SymmetricKey::generate());
-        $payload = new Payload(
-            $this->createStub(ProtocolMessageInterface::class),
-            $akm,
-            '{}'
-        );
-
-        $actorId = $replicaActors->createForPeer($peer, 'actor1', $payload);
-
-        $request = $this->makeGetRequest('/api/replicas/' . $this->replicaId . '/actor/actor1')
-            ->withAttribute('replica_id', $this->replicaId)
-            ->withAttribute('actor_id', new class() {
-                public function __toString(): string
-                {
-                    return 'actor1';
-                }
-            });
-        $handler = new ReplicaInfo();
-        $response = $handler->actor($request);
-
-        $this->assertSame(200, $response->getStatusCode());
-        $decoded = json_decode($response->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/replica/actor/info', $decoded['!pkd-context']);
-        $this->assertSame('actor1', $decoded['actor-id']);
-        $this->assertSame(0, $decoded['count-keys']);
-
-        // Test actorKeys
-        $requestKeys = $this->makeGetRequest('/api/replicas/' . $this->replicaId . '/actor/actor1/keys')
-            ->withAttribute('replica_id', $this->replicaId)
-            ->withAttribute('actor_id', 'actor1');
-        $responseKeys = $handler->actorKeys($requestKeys);
-        $this->assertSame(200, $responseKeys->getStatusCode());
-        $decodedKeys = json_decode($responseKeys->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/replica/actor/get-keys', $decodedKeys['!pkd-context']);
-        $this->assertSame('actor1', $decodedKeys['actor-id']);
-        $this->assertIsArray($decodedKeys['public-keys']);
-        $this->assertEmpty($decodedKeys['public-keys']);
-
-        // Test actorKey
-        $requestKey = $this->makeGetRequest('/api/replicas/' . $this->replicaId . '/actor/actor1/keys/key/key1')
-            ->withAttribute('replica_id', $this->replicaId)
-            ->withAttribute('actor_id', 'actor1')
-            ->withAttribute('key_id', 'key1');
-
-        // Mock ReplicaPublicKeys lookup
-        $mockKeys = $this->createMock(ReplicaPublicKeys::class);
-        $mockKeys->method('lookup')->willReturn(['publickey' => 'pub1', 'created' => 'now']);
-        $this->injectTable('ReplicaPublicKeys', $mockKeys);
-
-        $responseKey = $handler->actorKey($requestKey);
-        $this->assertSame(200, $responseKey->getStatusCode());
-        $decodedKey = json_decode($responseKey->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/replica/actor/get-key', $decodedKey['!pkd-context']);
-        $this->assertSame('actor1', $decodedKey['actor-id']);
-        $this->assertSame('pub1', $decodedKey['publickey']);
-
-        // Test actorAuxiliary
-        $requestAux = $this->makeGetRequest('/api/replicas/' . $this->replicaId . '/actor/actor1/auxiliary')
-            ->withAttribute('replica_id', $this->replicaId)
-            ->withAttribute('actor_id', 'actor1');
-
-        $mockAux = $this->createMock(ReplicaAuxData::class);
-        $mockAux->method('getAuxDataForActor')->willReturn([['auxdatatype' => 'type1', 'auxdatavalue' => 'val1']]);
-        $this->injectTable('ReplicaAuxData', $mockAux);
-
-        $responseAux = $handler->actorAuxiliary($requestAux);
-        $this->assertSame(200, $responseAux->getStatusCode());
-        $decodedAux = json_decode($responseAux->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/replica/actor/list-auxiliary', $decodedAux['!pkd-context']);
-        $this->assertSame('actor1', $decodedAux['actor-id']);
-        $this->assertCount(1, $decodedAux['auxiliary']);
-
-        // Test actorAuxiliaryItem
-        $requestAuxItem = $this->makeGetRequest('/api/replicas/' . $this->replicaId . '/actor/actor1/auxiliary/aux1')
-            ->withAttribute('replica_id', $this->replicaId)
-            ->withAttribute('actor_id', 'actor1')
-            ->withAttribute('aux_data_id', 'aux1');
-
-        $mockAux->method('getAuxDataById')->willReturn(['auxdatatype' => 'type1', 'auxdatavalue' => 'val1']);
-
-        $responseAuxItem = $handler->actorAuxiliaryItem($requestAuxItem);
-        $this->assertSame(200, $responseAuxItem->getStatusCode());
-        $decodedAuxItem = json_decode($responseAuxItem->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/replica/actor/get-auxiliary', $decodedAuxItem['!pkd-context']);
-        $this->assertSame('actor1', $decodedAuxItem['actor-id']);
-        $this->assertSame('type1', $decodedAuxItem['auxdatatype']);
-    }
-
-    /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function makeAndStoreDummyActor(): array
-    {
-        [, $canonical] = $this->makeDummyActor();
-        $SecretKey = SecretKey::generate();
-        $config = $this->getConfig();
-        $this->clearOldTransaction($config);
-        $protocol = new Protocol($config);
-        $webFinger = new WebFinger($config, $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], '{"subject":"' . $canonical . '"}')
-        ]));
-        $protocol->setWebFinger($webFinger);
-        $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
-
-        $serverHpke = $config->getHPKE();
-        $handler = new Handler();
-
-        // Add a key
-        $addKey = new AddKey($canonical, $SecretKey->getPublicKey());
-        $akm = (new AttributeKeyMap())
-            ->addKey('actor', SymmetricKey::generate())
-            ->addKey('public-key', SymmetricKey::generate());
-        $encryptedMsg = $addKey->encrypt($akm, $latestRoot);
-        $bundle = $handler->handle($encryptedMsg, $SecretKey, $akm, $latestRoot);
-        $encryptedForServer = $handler->hpkeEncrypt(
-            $bundle,
-            $serverHpke->encapsKey,
-            $serverHpke->cs
-        );
-        $this->assertNotInTransaction();
-        $protocol->addKey($encryptedForServer, $canonical);
-        $this->assertNotInTransaction();
-        return [$canonical, $SecretKey];
+        $request = $this->makeGetRequest('/')
+            ->withAttribute(
+                'replica_id',
+                $this->peer->uniqueId
+            );
+        $body = json_decode((string)
+            $this->instantiateHandler(
+                ReplicaInfo::class,
+                $this->config
+            )->handle($request)->getBody(),
+            true);
+        $this->assertSame('fedi-e2ee:v1/api/replica-info', $body['!pkd-context']);
+        $this->assertIsString($body['time']);
+        $base = '/api/replica/' . $this->peer->uniqueId;
+        $this->assertSame([
+            $base . '/actor/:actor_id',
+            $base . '/actor/:actor_id/keys',
+            $base . '/actor/:actor_id/key/:key_id',
+            $base . '/actor/:actor_id/auxiliary',
+            $base . '/actor/:actor_id/auxiliary/:aux_data_id',
+            $base . '/history',
+            $base . '/history/since/:last_hash',
+            $base . '/history/view/:hash',
+        ], $body['replica-urls']);
     }
 }

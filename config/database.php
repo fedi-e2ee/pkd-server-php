@@ -7,7 +7,7 @@ use PDO;
 
 /* Defer to local config (if applicable) */
 if (file_exists(__DIR__ . '/local/database.php')) {
-    return require_once __DIR__ . '/local/database.php';
+    return require __DIR__ . '/local/database.php';
 }
 
 return new EasyDBCache(new PDO('sqlite:' . __DIR__ . '/sqlite.db'));

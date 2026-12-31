@@ -3,7 +3,17 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Docs;
 
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use ReflectionClass;
+use ReflectionIntersectionType;
+use ReflectionMethod;
+use ReflectionNamedType;
+use ReflectionProperty;
+use ReflectionType;
+use ReflectionUnionType;
+use SplFileInfo;
 use Throwable;
 const PKD_ROOT = __DIR__ . '/../..';
 /**
@@ -101,11 +111,11 @@ final class DocGenerator
 
     private function scanDirectory(string $path, string $rootDir): void
     {
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS)
         );
 
-        /** @var \SplFileInfo $file */
+        /** @var SplFileInfo $file */
         foreach ($iterator as $file) {
             if ($file->getExtension() !== 'php') {
                 continue;
@@ -213,7 +223,7 @@ final class DocGenerator
         $parsed = $this->parseDocblock($docblock);
 
         $methods = [];
-        foreach ($ref->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+        foreach ($ref->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             if ($method->getDeclaringClass()->getName() !== $ref->getName()) {
                 continue;
             }
@@ -221,7 +231,7 @@ final class DocGenerator
         }
 
         $properties = [];
-        foreach ($ref->getProperties(\ReflectionProperty::IS_PUBLIC) as $prop) {
+        foreach ($ref->getProperties(ReflectionProperty::IS_PUBLIC) as $prop) {
             if ($prop->getDeclaringClass()->getName() !== $ref->getName()) {
                 continue;
             }
@@ -257,7 +267,7 @@ final class DocGenerator
         );
     }
 
-    private function extractMethodDoc(\ReflectionMethod $method): MethodDoc
+    private function extractMethodDoc(ReflectionMethod $method): MethodDoc
     {
         $docblock = $method->getDocComment() ?: '';
         $parsed = $this->parseDocblock($docblock);
@@ -304,7 +314,7 @@ final class DocGenerator
         );
     }
 
-    private function extractPropertyDoc(\ReflectionProperty $prop): PropertyDoc
+    private function extractPropertyDoc(ReflectionProperty $prop): PropertyDoc
     {
         $docblock = $prop->getDocComment() ?: '';
         $parsed = $this->parseDocblock($docblock);
@@ -326,7 +336,7 @@ final class DocGenerator
 
     private function extractRoutes(ReflectionClass $ref, string $fqcn): void
     {
-        foreach ($ref->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+        foreach ($ref->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             foreach ($method->getAttributes() as $attr) {
                 if ($attr->getName() === 'FediE2EE\\PKDServer\\Meta\\Route') {
                     $args = $attr->getArguments();
@@ -395,23 +405,23 @@ final class DocGenerator
         return '';
     }
 
-    private function formatType(\ReflectionType $type): string
+    private function formatType(ReflectionType $type): string
     {
-        if ($type instanceof \ReflectionUnionType) {
+        if ($type instanceof ReflectionUnionType) {
             return implode('|', array_map(
                 fn($t) => $this->formatType($t),
                 $type->getTypes()
             ));
         }
 
-        if ($type instanceof \ReflectionIntersectionType) {
+        if ($type instanceof ReflectionIntersectionType) {
             return implode('&', array_map(
                 fn($t) => $this->formatType($t),
                 $type->getTypes()
             ));
         }
 
-        if ($type instanceof \ReflectionNamedType) {
+        if ($type instanceof ReflectionNamedType) {
             $name = $type->getName();
             $prefix = $type->allowsNull() && $name !== 'null' && $name !== 'mixed' ? '?' : '';
             return $prefix . $name;
@@ -451,7 +461,7 @@ final class DocGenerator
         return 'class';
     }
 
-    private function getVisibility(\ReflectionMethod|\ReflectionProperty $ref): string
+    private function getVisibility(ReflectionMethod|ReflectionProperty $ref): string
     {
         if ($ref->isPrivate()) {
             return 'private';

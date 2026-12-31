@@ -2,49 +2,49 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tables;
 
+use DateMalformedStringException;
+use DateTimeImmutable;
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    Protocol\Cosignature,
+    PublicKey
+};
 use FediE2EE\PKD\Crypto\Exceptions\{
-    BundleException,
     CryptoException,
     InputException,
     JsonException,
     NotImplementedException
 };
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
-use FediE2EE\PKD\Crypto\Protocol\Cosignature;
-use FediE2EE\PKD\Crypto\PublicKey;
+use FediE2EE\PKD\Crypto\Merkle\{
+    InclusionProof,
+    IncrementalTree,
+    Tree
+};
+use FediE2EE\PKDServer\{
+    Dependency\WrappedEncryptedRow,
+    Table,
+    Tables\Records\MerkleLeaf
+};
 use FediE2EE\PKDServer\Exceptions\{
     ConcurrentException,
     DependencyException,
     ProtocolException,
     TableException
 };
-use FediE2EE\PKDServer\Protocol\KeyWrapping;
-use FediE2EE\PKD\Crypto\Merkle\{
-    InclusionProof,
-    IncrementalTree,
-    Tree
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload
 };
-use FediE2EE\PKDServer\Dependency\WrappedEncryptedRow;
-use FediE2EE\PKDServer\Table;
-use FediE2EE\PKDServer\Tables\Records\MerkleLeaf;
 use JsonException as BaseJsonException;
 use Override;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\HPKE\HPKEException;
-use PDO;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use PDOException;
-use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
 use SodiumException;
-use function array_key_exists,
-    hash_equals,
-    in_array,
-    is_null,
-    random_bytes,
-    random_int,
-    sodium_bin2hex,
-    str_contains,
-    usleep;
+use Throwable;
+use function hash_equals, in_array, is_null, random_int, usleep;
 
 /**
  * Merkle State management
@@ -101,13 +101,18 @@ class MerkleState extends Table
      * @param string $cosignature
      * @return bool
      *
+     * @throws BaseJsonException
+     * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws InputException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws SodiumException
      * @throws TableException
+     * @throws Throwable
      */
     public function addWitnessCosignature(string $origin, string $merkleRoot, string $cosignature): bool
     {
@@ -123,48 +128,51 @@ class MerkleState extends Table
             throw new ProtocolException('Cosignature Merkle root mismatch');
         }
 
-        // Validate hostname:
-        $hostname = $this->config()->getParams()->hostname;
-        if (!hash_equals($tmp['hostname'], $hostname)) {
-            // If hostname is formatted as a URL, just grab the hostname:
-            $parsedHost = self::parseUrlHost($tmp['hostname']);
-            if (!is_string($parsedHost)) {
-                throw new ProtocolException('Invalid hostname');
-            }
-            if (!hash_equals($parsedHost, $hostname)) {
-                // Both mismatched? Bail out.
-                throw new ProtocolException('Hostname mismatch');
-            }
+        if ($tmp['log-url'] !== $this->config()->getParams()->logUrl) {
+            throw new ProtocolException('Cosignature log URL mismatch');
         }
-
-        // Grab the leaf that they're cosigning:
-        $leaf = $this->getLeafByRoot($merkleRoot);
-        if (is_null($leaf)) {
-            throw new TableException('Merkle leaf not found for root: ' . $merkleRoot);
+        $empty = $merkleRoot === $this->config()->getParams()->getEmptyTreeRoot();
+        $leaf = $empty ? null : $this->getLeafByRoot($merkleRoot);
+        if (!$empty && !$leaf) {
+            throw new ProtocolException('Unknown cosigned root');
         }
-
-        // If we get here without throwing, we're good:
-        if ($this->db->inTransaction()) {
-            $this->db->commit();
+        $size = $empty ? 0 : (int) $this->db->cell(
+            'SELECT COUNT(*) FROM pkd_merkle_leaves WHERE merkleleafid <= ?',
+            $leaf->primaryKey
+        );
+        if ((string) $size !== $tmp['tree-size']) {
+            throw new ProtocolException('Cosignature tree size mismatch');
         }
         $this->db->beginTransaction();
-        $this->db->insert(
-            'pkd_merkle_witness_cosignatures',
-            [
-                'leaf' => $leaf->primaryKey,
-                'witness' => $witness['witnessid'],
-                'cosignature' => $cosignature,
-            ]
-        );
-        return $this->db->commit();
+        try {
+            $this->lockPosition();
+            // Keep one verified token per witness and head, including the leafless empty head.
+            $where = ['witness' => $witness['witnessid'], 'leaf' => $leaf?->primaryKey];
+            $existing = $this->db->cell(
+                'SELECT cosignatureid FROM pkd_merkle_witness_cosignatures WHERE witness = ? AND ' .
+                    ($empty ? 'leaf IS NULL' : 'leaf = ?'),
+                $witness['witnessid'],
+                ...($empty ? [] : [$leaf->primaryKey])
+            );
+            if (!$existing) {
+                $this->db->insert(
+                    'pkd_merkle_witness_cosignatures',
+                    $where + ['cosignature' => $cosignature]
+                );
+            }
+            $this->db->commit();
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return true;
     }
 
     /**
      * @return array<int, array<string, mixed>>
      */
-    public function getCosignatures(int $leafId): array
+    public function getCosignatures(?int $leafId): array
     {
-        // TODO: cache
         $cosigs = $this->db->run(
             "SELECT
                     w.origin AS witness,
@@ -173,8 +181,8 @@ class MerkleState extends Table
                     c.created
                 FROM pkd_merkle_witness_cosignatures c 
                 JOIN pkd_merkle_witnesses w ON c.witness = w.witnessid
-                WHERE c.leaf = ?",
-            $leafId
+                WHERE " . ($leafId === null ? "c.leaf IS NULL" : "c.leaf = ?") . " ORDER BY c.cosignatureid",
+            ...($leafId === null ? [] : [$leafId])
         );
         if (empty($cosigs)) {
             return [];
@@ -211,6 +219,14 @@ class MerkleState extends Table
         return (string) $result;
     }
 
+    private static function isRetryable(PDOException $e): bool
+    {
+        if (in_array($e->getCode(), ['40001', '40P01'], true)) {
+            return true;
+        }
+        return in_array($e->errorInfo[1] ?? null, [5, 6, 1205, 1213], true);
+    }
+
     /**
      * Insert leaf with retry logic for deadlocks
      *
@@ -230,106 +246,30 @@ class MerkleState extends Table
      */
     public function insertLeaf(MerkleLeaf $leaf, callable $inTransaction, int $maxRetries = 20): bool
     {
-        $attempt = 0;
-        $lockChallenge = sodium_bin2hex(random_bytes(32));
-        $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        while ($attempt < $maxRetries) {
-            if ($this->db->inTransaction()) {
-                // Make sure whatever is happening before insertLeaf() is committed
-                $this->db->rollBack();
-            }
+        if ($this->db->inTransaction()) {
+            throw new ConcurrentException('Append requires its own transaction');
+        }
+        for ($attempt = 1; ; ++$attempt) {
+            $this->db->beginTransaction();
             try {
-                return $this->insertLeafInternal($leaf, $inTransaction, $lockChallenge);
-            } catch (ConcurrentException $e) {
-                if ($attempt < $maxRetries - 1) {
-                    $attempt++;
-                    usleep(random_int(10000, 1000000)); // Random backoff 10-1000ms
-                    continue;
-                }
-                throw $e;
-            } catch (PDOException $e) {
+                $this->insertLeafInternal($leaf, $inTransaction);
+                return $this->db->commit();
+            } catch (Throwable $e) {
                 if ($this->db->inTransaction()) {
                     $this->db->rollBack();
                 }
-                if ($this->isPrevRootCollision($e)) {
-                    if ($attempt < $maxRetries - 1) {
-                        $attempt++;
-                        usleep(random_int(10000, 1000000)); // Random backoff 10-1000ms
-                        continue;
-                    }
-                    throw new ConcurrentException(
-                        'Lost the Merkle append race after exhausting retries'
-                    );
+                if (!$e instanceof PDOException) {
+                    throw $e;
                 }
-
-                // Any other unique constraint violation = duplicate message replay
-                if ($this->isUniqueConstraintViolation($e)) {
-                    throw new ProtocolException(
-                        'Message has already been processed'
-                    );
+                if (!self::isRetryable($e)) {
+                    throw $e;
                 }
-
-                $shouldRetry = false;
-
-                // Check for deadlock/lock timeout errors by driver
-                switch ($this->db->getDriver()) {
-                    case 'mysql':
-                        // Deadlock or lock wait timeout
-                        $shouldRetry = in_array($e->getCode(), ['40001', 'HY000'], true);
-                        break;
-                    case 'pgsql':
-                        // Deadlock detected or serialization failure
-                        $shouldRetry = in_array($e->getCode(), ['40001', '40P01'], true);
-                        break;
-                    case 'sqlite':
-                        // Database is locked
-                        $shouldRetry = ($e->getCode() === 'HY000' &&
-                            str_contains($e->getMessage(), 'locked'));
-                        break;
+                if ($attempt >= $maxRetries) {
+                    throw $e;
                 }
-                $shouldRetry = $shouldRetry || str_contains(
-                    haystack:  $e->getMessage(),
-                    needle: 'already an active transaction',
-                );
-
-                if ($shouldRetry && $attempt < $maxRetries - 1) {
-                    $attempt++;
-                    usleep(random_int(10000, 100000)); // Random backoff 10-100ms
-                    continue;
-                }
-                throw $e;
+                usleep(random_int(10000, 100000));
             }
         }
-        // If we end up here, it was not successful.
-        return false;
-    }
-
-    private function isUniqueConstraintViolation(PDOException $e): bool
-    {
-        return match ($this->db->getDriver()) {
-            'pgsql' => $e->getCode() === '23505',
-            'mysql' => $e->getCode() === '23000'
-                && str_contains($e->getMessage(), 'Duplicate entry'),
-            'sqlite' => str_contains(
-                $e->getMessage(),
-                'UNIQUE constraint failed'
-            ),
-            default => false,
-        };
-    }
-
-    private function isPrevRootCollision(PDOException $e): bool
-    {
-        if (!$this->isUniqueConstraintViolation($e)) {
-            return false;
-        }
-        $message = $e->getMessage();
-        return match ($this->db->getDriver()) {
-            'pgsql' => str_contains($message, 'prev_root'),
-            'mysql' => str_contains($message, 'uniq_merkle_leaves_prev_root') || str_contains($message, 'prev_root'),
-            'sqlite' => str_contains($message, 'pkd_merkle_leaves.prev_root'),
-            default => false,
-        };
     }
 
     /**
@@ -337,9 +277,6 @@ class MerkleState extends Table
      */
     public function getLeafByRoot(string $root): ?MerkleLeaf
     {
-        if (array_key_exists($root, $this->recordCache)) {
-            return $this->recordCache[$root];
-        }
         $data = $this->db->row(
             "SELECT
                     merkleleafid, root, contents, contenthash, signature, publickeyhash, inclusionproof, wrappedkeys, created
@@ -358,9 +295,6 @@ class MerkleState extends Table
      */
     public function getLeafByID(int $primaryKey): ?MerkleLeaf
     {
-        if (array_key_exists($primaryKey, $this->recordCache)) {
-            return $this->recordCache[$primaryKey];
-        }
         $data = $this->db->row(
             "SELECT
                     merkleleafid, root, contents, contenthash, signature, publickeyhash, inclusionproof, wrappedkeys, created
@@ -377,6 +311,7 @@ class MerkleState extends Table
     /**
      * @param array<string, mixed> $data
      *
+     * @throws DateMalformedStringException
      * @throws JsonException
      */
     protected function cacheLeaf(array $data): MerkleLeaf
@@ -389,13 +324,10 @@ class MerkleState extends Table
             is_null($data['inclusionproof'])
                 ? null
                 : InclusionProof::fromString($data['inclusionproof']),
-            (string) $data['created'],
+            (new DateTimeImmutable($data['created']))->format('U'),
             $data['wrappedkeys'],
             $data['merkleleafid']
         );
-        // Cache for future queries
-        $this->recordCache[$data['root']] = $leaf;
-        $this->recordCache[$data['merkleleafid']] = $leaf;
         return $leaf;
     }
 
@@ -403,35 +335,61 @@ class MerkleState extends Table
      * @api
      * @return array<int, array<string, mixed>>
      *
-     * @throws BundleException
+     * @throws BaseJsonException
      * @throws CryptoException
+     * @throws DateMalformedStringException
      * @throws DependencyException
      * @throws HPKEException
      * @throws InputException
-     * @throws InvalidArgumentException
      * @throws JsonException
+     * @throws NotImplementedException
      * @throws SodiumException
+     * @throws TableException
      */
     public function getHashesSince(string $oldRoot, int $limit, int $offset = 0): array
     {
-        $oldRootID = 0;
-        // Special case: The first entry has a previous hash of all zeroes
-        if ($oldRoot !== $this->config()->getParams()->getEmptyTreeRoot()) {
-            $oldRootID = $this->db->cell(
-                "SELECT 
-                    merkleleafid
-                FROM pkd_merkle_leaves
-                WHERE root = ?",
-                $oldRoot
-            );
-            if (empty($oldRootID)) {
-                return []; // nothing found
-            }
+        $cursor = $this->historyCursor($oldRoot);
+        if ($cursor === null) {
+            return [];
         }
+        return $this->getHashesAfter($cursor, $limit, $offset);
+    }
+
+    /**
+     * @throws DependencyException
+     */
+    public function historyCursor(string $root): ?int
+    {
+        if ($root === $this->config()->getParams()->getEmptyTreeRoot()) {
+            return 0;
+        }
+        $id = $this->db->cell('SELECT merkleleafid FROM pkd_merkle_leaves WHERE root = ?', $root);
+        if (!$id) {
+            return null;
+        }
+        return (int) $id;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     * @throws BaseJsonException
+     * @throws CryptoException
+     * @throws DateMalformedStringException
+     * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws JsonException
+     * @throws NotImplementedException
+     * @throws SodiumException
+     * @throws TableException
+     */
+    public function getHashesAfter(int $oldRootID, int $limit, int $offset = 0): array
+    {
         $oldRecords = $this->db->run(
             "SELECT publickeyhash, contents, contenthash, wrappedkeys, root, created, signature
             FROM pkd_merkle_leaves
             WHERE merkleleafid > ?
+            ORDER BY merkleleafid
             LIMIT ? OFFSET ?",
             $oldRootID,
             $limit,
@@ -445,11 +403,10 @@ class MerkleState extends Table
                 $row['wrappedkeys'] ?? null
             );
             $return[] = [
-                'created' => $row['created'],
+                'created' => (new DateTimeImmutable($row['created']))->format('U'),
                 'encrypted-message' => $row['contents'],
-                'contenthash' => $row['contenthash'],
-                'publickeyhash' => $row['publickeyhash'],
-                'signature' => $row['signature'],
+                'dir-publickeyhash' => Base64UrlSafe::encodeUnpadded(sodium_hex2bin($row['publickeyhash'])),
+                'dir-signature' => $row['signature'],
                 'message' => $message,
                 'merkle-root' => $row['root'],
                 'rewrapped-keys' => $rewrappedKeys,
@@ -471,161 +428,130 @@ class MerkleState extends Table
      * @throws PDOException
      * @throws SodiumException
      */
-    protected function insertLeafInternal(
-        MerkleLeaf $leaf,
-        callable $inTransaction,
-        string $lockChallenge
-    ): bool {
-        switch ($this->db->getDriver()) {
-            case 'pgsql':
-            case 'mysql':
-                $this->db->beginTransaction();
-                $row = self::assertArray($this->db->row(
-                    "SELECT merkle_state, lock_challenge
-                            FROM pkd_merkle_state WHERE TRUE FOR UPDATE"
-                ));
-                $state = $row['merkle_state'] ?? null;
-                $storedChallenge = $row['lock_challenge'] ?? null;
-                break;
-            case "sqlite":
-                $this->db->exec("PRAGMA busy_timeout=1000");
-                $this->db->getPdo()->setAttribute(PDO::ATTR_TIMEOUT, 1);
-                $this->db->exec("BEGIN EXCLUSIVE TRANSACTION");
-                $row = self::assertArray($this->db->row(
-                    "SELECT merkle_state, lock_challenge
-                        FROM pkd_merkle_state WHERE 1"
-                ));
-                $state = $row['merkle_state'] ?? null;
-                $storedChallenge = $row['lock_challenge'] ?? null;
-                break;
-            default:
-                throw new NotImplementedException('Database driver support not implemented');
+    public function lockPosition(): void
+    {
+        if (!$this->db->inTransaction()) {
+            throw new ConcurrentException('Directory write lock requires a transaction');
         }
-        if (empty($state)) {
-            $incremental = new IncrementalTree([], $this->config()->getParams()->hashAlgo);
-            // This will only trigger on the first leaf:
-            $this->db->insert(
-                'pkd_merkle_state',
-                [
-                    'merkle_state' => Base64UrlSafe::encodeUnpadded($incremental->toJson())
-                ]
-            );
-            $this->db->commit();
-            // Restart this call so it locks the field too
-            return $this->insertLeafInternal($leaf, $inTransaction, $lockChallenge);
-        }
+        // The first write serializes concurrent initialization, including on SQLite.
+        $sql = 'INSERT INTO pkd_merkle_state (singleton) VALUES (1) ';
+        $this->db->exec($sql . ($this->db->getDriver() === 'mysql'
+            ? 'ON DUPLICATE KEY UPDATE singleton = 1'
+            : 'ON CONFLICT (singleton) DO UPDATE SET singleton = 1'));
+    }
 
-        // Let's make sure another thread doesn't have this locked.
-        if (!empty($storedChallenge)) {
-            if (!hash_equals($storedChallenge, $lockChallenge)) {
-                throw new ConcurrentException('Thread is locked by another process, wait');
+    /**
+     * @throws BaseJsonException
+     * @throws ConcurrentException
+     * @throws CryptoException
+     * @throws DependencyException
+     * @throws InputException
+     * @throws JsonException
+     * @throws NotImplementedException
+     * @throws ProtocolException
+     * @throws SodiumException
+     * @throws TableException
+     */
+    protected function insertLeafInternal(MerkleLeaf $leaf, callable $inTransaction): void
+    {
+        $this->lockPosition();
+        $tree = $this->tree();
+        $prevRoot = $tree->getEncodedRoot();
+        $record = $leaf->getContents();
+        $replay = null;
+        if ($record['action'] !== 'RevokeKeyThirdParty') {
+            $replay = hash('sha256', Payload::signatureInput($leaf->contents));
+            $time = $record['message']['time'] ?? null;
+            if (!is_string($time)) {
+                throw new ProtocolException('Invalid or stale message timestamp');
+            }
+            if ((string) (int) $time !== $time) {
+                throw new ProtocolException('Invalid or stale message timestamp');
+            }
+            if (abs($this->config()->now() - (int) $time) > 2592000) {
+                throw new ProtocolException('Invalid or stale message timestamp');
+            }
+            if ($this->db->exists('SELECT 1 FROM pkd_merkle_leaves WHERE replay_id = ?', $replay)) {
+                throw new ProtocolException('Message has already been processed');
+            }
+            if ($record['action'] !== 'Checkpoint') {
+                $this->assertRecentMerkleRoot($record['recent-merkle-root']);
+            } elseif ($tree->getSize() === 0) {
+                if (!hash_equals($prevRoot, $record['message']['to-validated-root'])) {
+                    throw new ProtocolException('Invalid empty checkpoint head');
+                }
+            } else {
+                $this->assertRecentMerkleRoot($record['message']['to-validated-root']);
             }
         }
-
-        // Lock table:
-        $this->db->update(
-            'pkd_merkle_state',
-            [
-                'lock_challenge' => $lockChallenge,
-            ],
-            ['merkle_state' => $state]
-        );
-        // Deserialize state:
-        $incremental = IncrementalTree::fromJson(Base64UrlSafe::decodeNoPadding($state));
-
-        $prevRoot = $incremental->getEncodedRoot();
-        // Append this leaf to the tree:
-        $rawLeaf = $leaf->serializeForMerkle();
-        $incremental->addLeaf($rawLeaf);
-        $incremental->updateRoot();
-        $inclusion = $incremental->getInclusionProof($rawLeaf);
-        $root = $incremental->getEncodedRoot();
-        $rawNewRoot = $incremental->getRoot();
-        if (is_null($rawNewRoot)) {
-            throw new PDOException('invalid new root');
-        }
-        if (!$incremental->verifyInclusionProof($rawNewRoot, $rawLeaf, $inclusion)) {
-            throw new PDOException('invalid inclusion proof');
-        }
-
-        // Sequence ID is needed for some DB drivers:
-        $sequenceId = match($this->db->getDriver()) {
-            'pgsql' => 'pkd_merkle_leaves_merkleleafid_seq',
-            default => '',
-        };
-
-        // Insert the new leaf:
-        $inserted = $this->db->insertReturnId(
+        $entry = $leaf->serializeForMerkle();
+        $tree->addLeaf($entry);
+        $root = $tree->getEncodedRoot();
+        $proof = $tree->getInclusionProof($entry);
+        $id = $this->db->insertReturnId(
             'pkd_merkle_leaves',
             [
                 'publickeyhash' => $leaf->publicKeyHash,
                 'contenthash' => $leaf->contentHash,
-                'signature' => $leaf->getSignature(),
+                'signature' => $leaf->signature,
                 'contents' => $leaf->contents,
-                'inclusionproof' => self::jsonEncode($inclusion),
+                'inclusionproof' => self::jsonEncode($proof),
                 'wrappedkeys' => $leaf->wrappedKeys,
                 'root' => $root,
                 'prev_root' => $prevRoot,
+                'replay_id' => $replay,
             ],
-            $sequenceId
+            $this->db->getDriver() === 'pgsql'
+                ? 'pkd_merkle_leaves_merkleleafid_seq'
+                : ''
         );
-        // If we didn't get an exception thrown, we can proceed!
-
-        // Set the primary key on the MerkleLeaf record object:
-        $leaf->setPrimaryKey((int) $inserted);
-
-        if (!$this->db->inTransaction()) {
-            throw new PDOException('we are not in a transaction before the callback!');
-        }
-
-        // Update the Merkle state:
+        $leaf->setPrimaryKey((int) $id);
+        $inTransaction($root);
         $this->db->update(
             'pkd_merkle_state',
             [
-                'merkle_state' => Base64UrlSafe::encodeUnpadded($incremental->toJson())
-                // We don't disable the lock challenge until after $inTransaction()
+                'merkle_state' => Base64UrlSafe::encodeUnpadded($tree->toJson()),
             ],
-            ['merkle_state' => $state]
+            ['singleton' => 1]
         );
-
-        // Insert whatever data was important to the Merkle state, as defined by the callback.
-        // We don't check the return value. If it throws, the transaction is never committed.
-        try {
-            $inTransaction();
-
-            // We only commit this transaction if all was successful:
-            if ($this->db->getDriver() === 'sqlite') {
-                $this->db->exec("END TRANSACTION");
-                return true;
-            }
-            return $this->db->commit();
-        } finally {
-            $this->releaseLockChallenge();
-        }
     }
 
-    private function releaseLockChallenge(): void
+    /**
+     * @throws CryptoException
+     * @throws SodiumException
+     * @throws TableException
+     * @return array<string, mixed>
+     */
+    public function proof(string $recordRoot, IncrementalTree $tree): array
     {
-        try {
-            $this->resetTransactionState();
-            $this->db->beginTransaction();
-            $this->db->exec("UPDATE pkd_merkle_state SET lock_challenge = ''");
-            $this->db->commit();
-        } catch (PDOException) {
-            // Best-effort cleanup; next insertLeaf retry will recover.
+        $leaf = $this->getLeafByRoot($recordRoot);
+        if (!$leaf) {
+            throw new TableException('Missing enrollment leaf');
         }
+        return MerkleLeaf::proofFields($leaf->serializeForMerkle(), $recordRoot, $tree);
     }
 
-    private function resetTransactionState(): void
+    /**
+     * @return IncrementalTree
+     * @throws CryptoException
+     * @throws DependencyException
+     * @throws InputException
+     * @throws JsonException
+     * @throws SodiumException
+     * @throws TableException
+     */
+    public function tree(): IncrementalTree
     {
-        try {
-            if ($this->db->getDriver() === 'sqlite') {
-                $this->db->exec('ROLLBACK');
-            } else {
-                $this->db->rollBack();
+        $state = $this->db->cell('SELECT merkle_state FROM pkd_merkle_state WHERE singleton = 1');
+        if (!$state) {
+            if ($this->db->exists('SELECT 1 FROM pkd_merkle_leaves LIMIT 1')) {
+                throw new TableException('Missing tree state for existing entries');
             }
-        } catch (PDOException) {
-            // No active transaction; nothing to roll back.
+            return new IncrementalTree([], $this->config()->getParams()->hashAlgo);
         }
+        if (!is_string($state)) {
+            throw new TableException('Invalid stored tree state');
+        }
+        return IncrementalTree::fromJson(Base64UrlSafe::decodeNoPadding($state));
     }
 }

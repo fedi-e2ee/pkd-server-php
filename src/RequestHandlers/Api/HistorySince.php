@@ -2,26 +2,21 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Exceptions\{
-    BundleException,
-    CryptoException,
-    InputException,
-    JsonException,
-    NotImplementedException
-};
-use FediE2EE\PKDServer\AppCache;
+use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
     DependencyException,
     TableException
 };
-use FediE2EE\PKDServer\Interfaces\HttpCacheInterface;
-use FediE2EE\PKDServer\Meta\Route;
-use FediE2EE\PKDServer\Tables\MerkleState;
-use FediE2EE\PKDServer\Traits\HttpCacheTrait;
+use FediE2EE\PKDServer\{
+    Interfaces\HttpCacheInterface,
+    Meta\Route,
+    Tables\MerkleState,
+    Traits\HttpCacheTrait,
+    Traits\SnapshotTrait
+};
+use JsonException;
 use Override;
-use ParagonIE\HPKE\HPKEException;
-use Psr\SimpleCache\InvalidArgumentException;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
@@ -33,9 +28,9 @@ use TypeError;
 class HistorySince implements RequestHandlerInterface, HttpCacheInterface
 {
     use HttpCacheTrait;
+    use SnapshotTrait;
 
     protected MerkleState $merkleState;
-    protected ?AppCache $cache = null;
 
     /**
      * @throws DependencyException
@@ -58,15 +53,11 @@ class HistorySince implements RequestHandlerInterface, HttpCacheInterface
     }
 
     /**
-     * @throws BundleException
-     * @throws CryptoException
      * @throws DependencyException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
      * @throws JsonException
      * @throws NotImplementedException
      * @throws SodiumException
+     * @throws TableException
      */
     #[Route("/api/history/since/{hash}")]
     #[Override]
@@ -76,18 +67,23 @@ class HistorySince implements RequestHandlerInterface, HttpCacheInterface
         if (empty($lastHash)) {
             return $this->error('No hash provided');
         }
-        // Cache the history-since response (hot path for replication)
-        $response = $this->getCache()->cacheJson(
-            $lastHash,
-            function () use ($lastHash) {
-                $records = $this->merkleState->getHashesSince($lastHash, 100);
-                return [
-                    '!pkd-context' => 'fedi-e2ee:v1/api/history/since',
-                    'current-time' => $this->time(),
-                    'records' => $records,
-                ];
+        return $this->snapshot(function () use ($lastHash) {
+            // Cache only known cursor positions. Read the current disclosures in this snapshot.
+            $cache = $this->getCache();
+            $key = $cache->deriveKey('cursor:' . $lastHash);
+            $cursor = $cache->get($key);
+            if ($cursor === null) {
+                $cursor = $this->merkleState->historyCursor($lastHash);
+                if ($cursor === null) {
+                    return $this->error('Unknown history cursor', 404);
+                }
+                $cache->set($key, $cursor);
             }
-        );
-        return $this->json($response);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/history/since',
+                'current-time' => $this->time(),
+                'records' => $this->merkleState->getHashesAfter((int) $cursor, 100),
+            ]);
+        });
     }
 }

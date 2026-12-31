@@ -2,13 +2,17 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Dependency;
 
-use FediE2EE\PKDServer\Exceptions\DependencyException;
-use FediE2EE\PKDServer\ServerConfig;
-use League\Route\Strategy\ApplicationStrategy;
+use FediE2EE\PKDServer\{
+    Exceptions\DependencyException,
+    ServerConfig
+};
 use League\Route\Route;
+use League\Route\Strategy\ApplicationStrategy;
 use Override;
-use Psr\Http\Message\ServerRequestInterface;
-use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\{
+    ResponseInterface,
+    ServerRequestInterface
+};
 use function call_user_func_array, is_array, is_object, method_exists;
 
 class InjectConfigStrategy extends ApplicationStrategy
@@ -33,6 +37,10 @@ class InjectConfigStrategy extends ApplicationStrategy
     #[Override]
     public function invokeRouteCallable(Route $route, ServerRequestInterface $request): ResponseInterface
     {
+        // Decode only matched segments so encoded slashes stay inside the Actor ID.
+        foreach ($route->getVars() as $name => $value) {
+            $request = $request->withAttribute($name, rawurldecode($value));
+        }
         $callable = $route->getCallable($this->getContainer());
 
         if (is_array($callable)) {

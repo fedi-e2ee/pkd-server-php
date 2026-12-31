@@ -1,7 +1,10 @@
 <?php
+declare(strict_types=1);
 
-use FediE2EE\PKDServer\Scheduled\ASQueue;
-use FediE2EE\PKDServer\Scheduled\Witness;
+use FediE2EE\PKDServer\Scheduled\{
+    ASQueue,
+    Witness
+};
 use FediE2EE\PKDServer\ServerConfig;
 
 use const FediE2EE\PKDServer\PKD_SERVER_ROOT;
@@ -13,8 +16,6 @@ require_once PKD_SERVER_ROOT . '/autoload.php';
 
 /**
  * We only run the witness stuff once per day.
- *
- * @throws DateMalformedStringException
  */
 function check_witness_run(Witness $witness): void
 {

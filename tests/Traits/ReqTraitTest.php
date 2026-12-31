@@ -2,20 +2,22 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\Traits;
 
+use FediE2EE\PKD\Crypto\HttpSignature;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
     HttpSignatureException,
     NotImplementedException
 };
-use FediE2EE\PKD\Crypto\HttpSignature;
-use FediE2EE\PKDServer\Exceptions\DependencyException;
-use FediE2EE\PKDServer\ServerConfig;
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
+use FediE2EE\PKDServer\{
+    Exceptions\DependencyException,
+    ServerConfig,
+    Tests\HttpTestTrait
+};
 use FediE2EE\PKDServer\Traits\{
     ConfigTrait,
     ReqTrait
 };
-use JsonException;
+use GuzzleHttp\Psr7\Utils;
 use ParagonIE\ConstantTime\Base64;
 use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -50,6 +52,21 @@ class ReqTraitTest extends TestCase
      * @throws NotImplementedException
      * @throws SodiumException
      */
+    public function testErrorAuthenticatesTheTransmittedBodyAndStatus(): void
+    {
+        $config = $this->getConfig();
+        $response = $this->makeHandler($config)->error('Unknown record root', 404);
+        $publicKey = $config->getSigningKeys()->publicKey;
+        $verifier = new HttpSignature();
+        $this->assertTrue($verifier->verifyBody($publicKey, $response, ['@status', 'content-type']));
+        $this->assertFalse($verifier->verifyBody($publicKey, $response->withStatus(200), ['@status', 'content-type']));
+        $this->assertFalse($verifier->verifyBody(
+            $publicKey,
+            $response->withBody(Utils::streamFor('{}')),
+            ['@status', 'content-type']
+        ));
+    }
+
     public function testSignedJsonResponseRoundTripsThroughVerifier(): void
     {
         $config = $this->getConfig();
@@ -99,16 +116,18 @@ class ReqTraitTest extends TestCase
 
         $response = $handler->emit(['message' => 'authentic']);
         $digest = $response->getHeaderLine('Content-Digest');
-        $this->assertMatchesRegularExpression('#^sha-512=:[A-Za-z0-9+/=]+:$#', $digest);
+        $this->assertMatchesRegularExpression('#^sha-256=:[A-Za-z0-9+/=]+:$#', $digest);
 
         $forgedBody = '{"message":"forged"}';
-        $forgedDigest = 'sha-512=:' . Base64::encode(hash('sha512', $forgedBody, true)) . ':';
+        $forgedDigest = 'sha-256=:' . Base64::encode(hash('sha256', $forgedBody, true)) . ':';
         $this->assertNotSame($digest, $forgedDigest);
 
         $this->assertSame(
-            'sha-512=:' . Base64::encode(hash('sha512', (string) $response->getBody(), true)) . ':',
+            'sha-256=:' . Base64::encode(
+                hash('sha256', (string) $response->getBody(), true)
+            ) . ':',
             $digest,
-            'Content-Digest must be the sha-512 of the emitted body'
+            'Content-Digest must be the sha-256 of the emitted body'
         );
 
         $tampered = $response->withHeader('Content-Digest', $forgedDigest);

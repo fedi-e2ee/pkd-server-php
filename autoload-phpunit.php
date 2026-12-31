@@ -3,14 +3,24 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer;
 
 use Exception;
+use FediE2EE\PKD\Crypto\{
+    ActivityPub\WebFinger,
+    Protocol\Handler
+};
 use FediE2EE\PKD\Extensions\ExtensionInterface;
+use GuzzleHttp\{
+    Client,
+    Handler\MockHandler
+};
 use ParagonIE\Certainty\Fetch;
 use ParagonIE\EasyDB\EasyDB;
-use ParagonIE\EasyDB\EasyDBCache;
 use PDO;
 use RuntimeException;
 
 require_once __DIR__ . '/vendor/autoload.php';
+
+// Canonical URLs need no network access. Tests resolving handles supply their own responses.
+Handler::setWebFinger(new WebFinger(new Client(['handler' => new MockHandler()])));
 
 function tableExists(EasyDB $db, string $tableName): bool
 {
@@ -63,14 +73,14 @@ if (!($GLOBALS['pkdConfig'] instanceof ServerConfig)) {
         $mainPDO = new PDO('sqlite:' . $temp);
         $mainPDO->exec('PRAGMA journal_mode=WAL');
         $mainPDO->exec('PRAGMA busy_timeout=5000');
-        $pkdConfig->withDatabase(new EasyDBCache($mainPDO));
+        $pkdConfig->withDatabase(new EasyDB($mainPDO));
         chmod($temp, 0777);
 
         // Create second DB connection for testing concurrency
         $secondPDO = new PDO('sqlite:' . $temp);
         $secondPDO->exec('PRAGMA journal_mode=WAL');
         $secondPDO->exec('PRAGMA busy_timeout=5000');
-        $GLOBALS['PKD_PHPUNIT_DB'] = new EasyDBCache($secondPDO);
+        $GLOBALS['PKD_PHPUNIT_DB'] = new EasyDB($secondPDO);
 
         // Call cleanup-test-db.php to cleanup test file after phpunit is finished.
         if (getenv('AUTO_CLEANUP_TEST_DB')) {

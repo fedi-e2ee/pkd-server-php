@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Fuzzing;
 
+use Exception;
 use FediE2EE\PKD\Crypto\Merkle\{
     InclusionProof,
     IncrementalTree
@@ -40,27 +41,13 @@ $config->setTarget(function (string $input): void {
         json_encode($decoded, JSON_UNESCAPED_SLASHES);
     }
 
-    // Test object JSON decoding
-    $decodedObj = json_decode($input, false);
-    if (is_object($decodedObj)) {
-        if (property_exists($decodedObj, 'links') && is_array($decodedObj->links)) {
-            foreach ($decodedObj->links as $link) {
-                if (is_object($link)) {
-                    assert(property_exists($link, 'rel'));
-                    assert(property_exists($link, 'href'));
-                    assert(property_exists($link, 'type'));
-                    assert(!is_null($link->rel));
-                    assert(!is_null($link->href));
-                    assert(!is_null($link->type));
-                }
-            }
-        }
-
-        // Pattern: Actor JSON (ActivityPub/WebFinger.php:163)
-        assert(property_exists($decodedObj, 'id'));
-        assert(!is_null($decodedObj->id));
-        assert(!is_null($decodedObj->inbox));
-        assert(!is_null($decodedObj->publicKey));
+    // A JSON object may be only a partial WebFinger or actor document.
+    $object = json_decode($input);
+    if (is_object($object)) {
+        $encoded = json_encode($object, JSON_THROW_ON_ERROR);
+        $roundTrip = json_decode($encoded, false, 512, JSON_THROW_ON_ERROR);
+        assert(is_object($roundTrip));
+        assert(json_encode($roundTrip, JSON_THROW_ON_ERROR) === $encoded);
     }
 
     // Test IncrementalTree JSON round-trip (Tables/MerkleState.php:438)
@@ -69,7 +56,7 @@ $config->setTarget(function (string $input): void {
         $tree = IncrementalTree::fromJson(Base64UrlSafe::decodeNoPadding($base64Input));
         assert(is_string($tree->toJson()));
         assert(is_string($tree->getEncodedRoot()));
-    } catch (RangeException|TypeError|\Exception) {
+    } catch (RangeException|TypeError|Exception) {
         // Expected for malformed tree data
     }
 

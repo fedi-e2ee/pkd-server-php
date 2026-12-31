@@ -2,19 +2,35 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tables\Records;
 
-use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
 use FediE2EE\PKD\Crypto\{
     Merkle\InclusionProof,
-    SecretKey,
-    UtilTrait
+    Merkle\IncrementalTree,
+    Protocol\LogEntry,
+    Protocol\ProtocolPayload,
+    SecretKey
 };
-use FediE2EE\PKDServer\Meta\RecordForTable;
-use FediE2EE\PKDServer\Protocol\Payload;
-use FediE2EE\PKDServer\Traits\TableRecordTrait;
-use FediE2EE\PKDServer\Tables\MerkleState;
+use FediE2EE\PKD\Crypto\Exceptions\{
+    BundleException,
+    CryptoException,
+    InputException,
+    NotImplementedException
+};
+use FediE2EE\PKDServer\{
+    Dependency\SigningKeys,
+    Meta\RecordForTable,
+    Protocol\Payload,
+    Tables\MerkleState,
+    Traits\TableRecordTrait
+};
+use JsonException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
+use Random\RandomException;
 use SodiumException;
-use function hash, json_decode, sodium_bin2hex, sodium_hex2bin, time;
+use function json_decode, sodium_hex2bin, time;
 
 /**
  * Abstraction for a row in the MerkleState table
@@ -23,7 +39,6 @@ use function hash, json_decode, sodium_bin2hex, sodium_hex2bin, time;
 class MerkleLeaf
 {
     use TableRecordTrait;
-    use UtilTrait;
 
     public function __construct(
         public readonly string $contents,
@@ -39,22 +54,29 @@ class MerkleLeaf
     }
 
     /**
+     * @throws BundleException
+     * @throws CryptoException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
      */
     public static function from(
         string $contents,
-        SecretKey $sk,
+        SecretKey|SigningKeys $sk,
         ?string $rewrappedKeys = null,
     ): self {
-        $contentHash = hash('sha256', $contents);
-        $signature = sodium_bin2hex($sk->sign(sodium_hex2bin($contentHash)));
-        $publicKeyHash = hash('sha256', $sk->getPublicKey()->getBytes());
+        $contents = ProtocolPayload::canonicalRecord($contents);
+        $entry = $sk instanceof SigningKeys
+            ? $sk->signRecord($contents)
+            : LogEntry::sign($contents, $sk);
         return new self(
             $contents,
-            $contentHash,
-            $signature,
-            $publicKeyHash,
+            bin2hex($entry->recordHash),
+            Base64UrlSafe::encodeUnpadded($entry->signature),
+            bin2hex($entry->keyHash),
             null,
             (string) time(),
             $rewrappedKeys,
@@ -64,12 +86,19 @@ class MerkleLeaf
     /**
      * @api
      *
+     * @throws BundleException
+     * @throws CryptoException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
+     * @throws JsonException
      */
     public static function fromPayload(
         Payload $payload,
-        SecretKey $sk,
+        SecretKey|SigningKeys $sk,
         ?string $rewrappedKeys = null
     ): self {
         return self::from(
@@ -103,18 +132,37 @@ class MerkleLeaf
 
     public function getSignature(): string
     {
-        return Base64UrlSafe::encodeUnpadded(sodium_hex2bin($this->signature));
+        return $this->signature;
     }
 
     /**
+     * @throws CryptoException
+     * @throws SodiumException
+     * @return array<string, mixed>
+     */
+    public static function proofFields(string $entry, string $recordRoot, IncrementalTree $tree): array
+    {
+        $proof = $tree->getInclusionProof($entry);
+        return [
+            'record-root' => $recordRoot,
+            'entry' => Base64UrlSafe::encodeUnpadded($entry),
+            'leaf-index' => (string) $proof->index,
+            'tree-size' => (string) $tree->getSize(),
+            'merkle-root' => $tree->getEncodedRoot(),
+            'inclusion-proof' => $proof->jsonSerialize()['proof'],
+        ];
+    }
+
+    /**
+     * @throws CryptoException
      * @throws SodiumException
      */
     public function serializeForMerkle(): string
     {
-        return $this->preAuthEncode([
+        return (new LogEntry(
             sodium_hex2bin($this->contentHash),
-            sodium_hex2bin($this->signature),
+            Base64UrlSafe::decodeNoPadding($this->signature),
             sodium_hex2bin($this->publicKeyHash),
-        ]);
+        ))->encode();
     }
 }

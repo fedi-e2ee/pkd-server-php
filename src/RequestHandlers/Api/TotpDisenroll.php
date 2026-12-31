@@ -2,33 +2,30 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
-use DateMalformedStringException;
 use DateTime;
+use FediE2EE\PKD\Crypto\HttpSignature;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
-    JsonException,
     NotImplementedException
 };
 use FediE2EE\PKDServer\{
-    Exceptions\CacheException,
-    Exceptions\DependencyException,
-    Exceptions\ProtocolException,
-    Exceptions\TableException,
     Interfaces\LimitingHandlerInterface,
     Meta\Route,
+    Tables\TOTP as TOTPTable,
     Traits\ReqTrait,
     Traits\TOTPTrait
 };
-use FediE2EE\PKDServer\Tables\TOTP as TOTPTable;
+use FediE2EE\PKDServer\Exceptions\{
+    CacheException,
+    DependencyException,
+    ProtocolException,
+    TableException
+};
 use JsonException as BaseJsonException;
 use Override;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
+use Random\RandomException;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
@@ -61,20 +58,15 @@ class TotpDisenroll implements RequestHandlerInterface, LimitingHandlerInterface
     }
 
     /**
-     * @throws ArrayKeyException
      * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
      * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     #[Route("/api/totp/disenroll")]
     #[Override]
@@ -82,7 +74,7 @@ class TotpDisenroll implements RequestHandlerInterface, LimitingHandlerInterface
     {
         try {
             $parsed = $this->parseTotpBody(
-                $request->getBody()->getContents(),
+                (string) $request->getBody(),
                 'disenrollment',
                 ['actor-id', 'key-id', 'otp'],
             );
@@ -93,36 +85,46 @@ class TotpDisenroll implements RequestHandlerInterface, LimitingHandlerInterface
         $sub = $parsed['sub'];
 
         try {
-            $domain = $this->validateTotpRequest(
-                $body,
-                $sub['actor-id'],
-                $sub['key-id'],
-                'fedi-e2ee:v1/api/totp/disenroll',
-                'TOTP-Disenroll',
-            );
-        } catch (ProtocolException $ex) {
-            return $this->error($ex->getMessage(), 400);
+            $key = $this->webfinger()->getPublicKey($sub['actor-id']);
+            if (!(new HttpSignature())->verifyBody($key, $request)) {
+                return $this->error('Invalid operator HTTP signature', 401);
+            }
+        } catch (Throwable) {
+            return $this->error('Invalid operator HTTP signature', 401);
         }
+        return $this->withTotpLock(function () use ($body, $sub) {
+            try {
+                $domain = $this->validateTotpRequest(
+                    $body,
+                    $sub['actor-id'],
+                    $sub['key-id'],
+                    'fedi-e2ee:v1/api/totp/disenroll',
+                    'TOTP-Disenroll',
+                );
+            } catch (ProtocolException $ex) {
+                return $this->error($ex->getMessage(), 400);
+            }
 
-        $totp = $this->totpTable->getTotpByDomain($domain);
-        if (!$totp) {
-            return $this->error('TOTP not enabled', 409);
-        }
-        $ts = $this->verifyTOTP($totp['secret'], $sub['otp']);
-        if (is_null($ts)) {
-            return $this->error('Invalid TOTP code', 403);
-        }
-        if ($ts <= $totp['last_time_step']) {
-            return $this->error('TOTP code already used', 403);
-        }
+            $totp = $this->totpTable->getTotpByDomain($domain);
+            if (!$totp) {
+                return $this->error('TOTP not enabled', 409);
+            }
+            $ts = $this->verifyTOTP($totp['secret'], $sub['otp'], time: $this->config()->now());
+            if (is_null($ts)) {
+                return $this->error('Invalid TOTP code', 403);
+            }
+            if ($ts <= $totp['last_time_step']) {
+                return $this->error('TOTP code already used', 403);
+            }
 
-        $this->totpTable->deleteSecret($domain);
+            $this->totpTable->deleteSecret($domain);
 
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/totp/disenroll',
-            'success' => true,
-            'time' => (string) (new DateTime())->getTimestamp(),
-        ]);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/totp/disenroll',
+                'success' => true,
+                'time' => (string) (new DateTime())->getTimestamp(),
+            ]);
+        });
     }
 
     #[Override]

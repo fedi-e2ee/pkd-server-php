@@ -3,28 +3,33 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
 use Exception;
-use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
 use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
+    Protocol\Actions\AddKey,
     Protocol\Handler,
     SecretKey,
     SymmetricKey
 };
-use GuzzleHttp\Exception\ServerException;
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    History
-};
-use FediE2EE\PKDServer\{ActivityPub\WebFinger,
+use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
     AppCache,
+    Dependency\SigningKeys,
     Dependency\WrappedEncryptedRow,
     Math,
+    Meta\Params,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
+    RequestHandlers\Api\History,
     ServerConfig,
     Table,
-    TableCache};
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
+};
 use FediE2EE\PKDServer\Tables\{
     Actors,
     MerkleState,
@@ -37,9 +42,9 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
+use GuzzleHttp\Exception\ServerException;
 use GuzzleHttp\Psr7\Response;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     AllowMockObjectsWithoutExpectations,
     CoversClass,
@@ -47,6 +52,7 @@ use PHPUnit\Framework\Attributes\{
 };
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Throwable;
 
 #[CoversClass(History::class)]
 #[UsesClass(AppCache::class)]
@@ -68,13 +74,15 @@ use ReflectionClass;
 #[UsesClass(Peer::class)]
 #[UsesClass(Math::class)]
 #[UsesClass(RewrapConfig::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class HistoryTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -90,9 +98,13 @@ class HistoryTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -108,7 +120,7 @@ class HistoryTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -174,6 +186,8 @@ class HistoryTest extends TestCase
         $this->assertIsString($body['current-time']);
         $this->assertSame($latestRoot, $body['merkle-root']);
         $this->assertSame('0', $body['created']);
+        $this->assertSame([], $body['witnesses']);
+        $this->assertSame('0', $body['tree-size']);
         $this->assertNotInTransaction();
     }
 }
