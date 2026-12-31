@@ -2,15 +2,17 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Fuzzing;
 
-use FediE2EE\PKDServer\Protocol;
-use FediE2EE\PKDServer\Scheduled\Witness;
-use FediE2EE\PKDServer\Tables\Records\Peer;
+use FediE2EE\PKDServer\{
+    Exceptions\ProtocolException,
+    Protocol,
+    Protocol\ReplayState,
+    Table
+};
 use PhpFuzzer\Config;
-use ReflectionClass;
+use RangeException;
 use ReflectionException;
 use ReflectionMethod;
 use RuntimeException;
-use Throwable;
 use function
     array_diff,
     array_merge,
@@ -24,7 +26,6 @@ use function
     is_array,
     json_decode,
     ord,
-    sort,
     strlen,
     substr;
 
@@ -37,13 +38,19 @@ require_once dirname(__DIR__) . '/vendor/autoload.php';
  *
  * @throws ReflectionException
  */
-function extractMatchActions(string $className, string $methodName): array
+function extractMatchActions(string $className, string $methodName, string $pattern): array
 {
     $ref = new ReflectionMethod($className, $methodName);
     $file = $ref->getFileName();
     $start = $ref->getStartLine();
     $end = $ref->getEndLine();
-    if ($file === false || $start === false || $end === false) {
+    if ($file === false) {
+        return [];
+    }
+    if ($start === false) {
+        return [];
+    }
+    if ($end === false) {
         return [];
     }
     $lines = file($file);
@@ -51,76 +58,44 @@ function extractMatchActions(string $className, string $methodName): array
         return [];
     }
     $source = implode('', array_slice($lines, $start - 1, $end - $start + 1));
-    preg_match_all("/['\"]([A-Z][a-zA-Z]+)['\"]\s*=>/", $source, $matches);
+    preg_match_all($pattern, $source, $matches);
     return array_values(array_unique($matches[1] ?? []));
 }
 
-// --- Static divergence check ---
-$protocolEncrypted = extractMatchActions(Protocol::class, 'routeEncryptedAction');
-$protocolPlaintext = extractMatchActions(Protocol::class, 'routePlaintextAction');
-$protocolAll = array_values(array_unique(array_merge($protocolEncrypted, $protocolPlaintext)));
-sort($protocolAll);
+// Compare the actions dispatched locally with those replayed by witnesses.
+$matchArm = "/'([A-Z][a-zA-Z]+)' *=>/";
+$protocolActions = array_merge(
+    extractMatchActions(Protocol::class, 'routeEncryptedAction', $matchArm),
+    extractMatchActions(Protocol::class, 'routePlaintextAction', $matchArm),
+    ['RevokeKeyThirdParty'] // Dedicated revocation endpoint
+);
+$witnessActions = array_merge(
+    extractMatchActions(ReplayState::class, 'transition', "/case '([A-Z][a-zA-Z]+)':/"),
+    extractMatchActions(ReplayState::class, 'append', "/->action === '([A-Z][a-zA-Z]+)'/")
+);
 
-$witnessActions = extractMatchActions(Witness::class, 'processReplicatedAction');
-sort($witnessActions);
-
-// RevokeKeyThirdParty enters Protocol via a separate endpoint (not process()),
-// so it's expected in Witness but absent from Protocol's match dispatch.
-$protocolForComparison = array_merge($protocolAll, ['RevokeKeyThirdParty']);
-sort($protocolForComparison);
-
-$missingInWitness = array_diff($protocolForComparison, $witnessActions);
-$missingInProtocol = array_diff($witnessActions, $protocolForComparison);
-
-if (!empty($missingInWitness)) {
-    throw new RuntimeException(
-        'Actions in Protocol but not Witness: ' . implode(', ', $missingInWitness)
-    );
+if ($missing = array_diff($protocolActions, $witnessActions)) {
+    throw new RuntimeException('Missing from replay: ' . implode(', ', $missing));
 }
-if (!empty($missingInProtocol)) {
-    throw new RuntimeException(
-        'Actions in Witness but not Protocol: ' . implode(', ', $missingInProtocol)
-    );
+if ($missing = array_diff($witnessActions, $protocolActions)) {
+    throw new RuntimeException('Missing from protocol: ' . implode(', ', $missing));
 }
 
-// --- Dynamic fuzzing of Witness.processReplicatedAction ---
-// Feed random action strings + message arrays to ensure
-// no unexpected crashes on malformed replication data.
-$witness = new Witness($GLOBALS['pkdConfig']);
-$reflectedMethod = new ReflectionMethod(Witness::class, 'processReplicatedAction');
-$reflectedMethod->setAccessible(true);
-
-// Build a minimal Peer for invocations
-$peerRef = new ReflectionClass(Peer::class);
-
-$config->setTarget(function (string $input) use ($witness, $reflectedMethod, $witnessActions): void {
-    // Split fuzz input: first byte selects action, rest is JSON body
+$config->setTarget(function (string $input) use ($witnessActions): void {
     if (strlen($input) < 2) {
         return;
     }
     $actionIdx = ord($input[0]) % (count($witnessActions) + 1);
     $jsonPart = substr($input, 1);
-
-    // Either pick a known action or use raw bytes as action name
-    $action = $actionIdx < count($witnessActions)
-        ? $witnessActions[$actionIdx]
-        : $jsonPart;
-
-    $message = @json_decode($jsonPart, true);
+    $action = $witnessActions[$actionIdx] ?? $jsonPart;
+    $message = json_decode($jsonPart, true);
     if (!is_array($message)) {
         $message = ['actor' => $jsonPart];
     }
 
     try {
-        $reflectedMethod->invoke(
-            $witness,
-            null, // peer — null triggers early returns in process* methods
-            $action,
-            $message,
-            0 // leafId
-        );
-    } catch (Throwable) {
-        // Expected for malformed inputs; we're looking for
-        // unexpected fatal errors or segfaults, not exceptions.
+        ReplayState::disclosure($action, $message, $message, Table::FIRST_MESSAGE_ROOT);
+    } catch (ProtocolException|RangeException) {
+        // Invalid disclosures and malformed base64 are expected.
     }
 });
