@@ -156,7 +156,7 @@ Returns `array`
 
 **Throws:** `DateMalformedStringException`
 
-#### [`getAuxDataById`](../../../src/Tables/AuxData.php#L136-L183)
+#### [`getAuxDataById`](../../../src/Tables/AuxData.php#L136-L184)
 
 **API** · Returns `array`
 
@@ -167,7 +167,7 @@ Returns `array`
 
 **Throws:** `CipherSweetException`, `CryptoOperationException`, `DateMalformedStringException`, `InvalidCiphertextException`, `JsonException`, `SodiumException`
 
-#### [`addAuxData`](../../../src/Tables/AuxData.php#L195-L203)
+#### [`addAuxData`](../../../src/Tables/AuxData.php#L196-L204)
 
 Returns `bool`
 
@@ -178,7 +178,7 @@ Returns `bool`
 
 **Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeAuxData`](../../../src/Tables/AuxData.php#L334-L342)
+#### [`revokeAuxData`](../../../src/Tables/AuxData.php#L335-L343)
 
 Returns `bool`
 
@@ -357,7 +357,7 @@ Return the witness data (including public key) for a given origin
 
 **Throws:** `TableException`
 
-#### [`addWitnessCosignature`](../../../src/Tables/MerkleState.php#L117-L169)
+#### [`addWitnessCosignature`](../../../src/Tables/MerkleState.php#L117-L179)
 
 **API** · Returns `bool`
 
@@ -369,7 +369,7 @@ Return the witness data (including public key) for a given origin
 
 **Throws:** `BaseJsonException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `InputException`, `JsonException`, `MLDSAInternalException`, `NotImplementedException`, `ProtocolException`, `SodiumException`, `TableException`, `Throwable`
 
-#### [`getCosignatures`](../../../src/Tables/MerkleState.php#L174-L191)
+#### [`getCosignatures`](../../../src/Tables/MerkleState.php#L184-L201)
 
 Returns `array`
 
@@ -377,7 +377,7 @@ Returns `array`
 
 - `$leafId`: `?int`
 
-#### [`countCosignatures`](../../../src/Tables/MerkleState.php#L193-L203)
+#### [`countCosignatures`](../../../src/Tables/MerkleState.php#L203-L213)
 
 Returns `int`
 
@@ -385,13 +385,13 @@ Returns `int`
 
 - `$leafId`: `int`
 
-#### [`getLatestRoot`](../../../src/Tables/MerkleState.php#L211-L220)
+#### [`getLatestRoot`](../../../src/Tables/MerkleState.php#L221-L230)
 
 **API** · Returns `string`
 
 **Throws:** `DependencyException`, `SodiumException`
 
-#### [`insertLeaf`](../../../src/Tables/MerkleState.php#L247-L273)
+#### [`insertLeaf`](../../../src/Tables/MerkleState.php#L257-L283)
 
 **API** · Returns `bool`
 
@@ -405,7 +405,7 @@ Insert leaf with retry logic for deadlocks
 
 **Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `RandomException`, `SodiumException`
 
-#### [`getLeafByRoot`](../../../src/Tables/MerkleState.php#L278-L291)
+#### [`getLeafByRoot`](../../../src/Tables/MerkleState.php#L288-L301)
 
 **API** · Returns `?FediE2EE\PKDServer\Tables\Records\MerkleLeaf`
 
@@ -413,7 +413,7 @@ Insert leaf with retry logic for deadlocks
 
 - `$root`: `string`
 
-#### [`getLeafByID`](../../../src/Tables/MerkleState.php#L296-L309)
+#### [`getLeafByID`](../../../src/Tables/MerkleState.php#L306-L319)
 
 **API** · Returns `?FediE2EE\PKDServer\Tables\Records\MerkleLeaf`
 
@@ -421,7 +421,7 @@ Insert leaf with retry logic for deadlocks
 
 - `$primaryKey`: `int`
 
-#### [`getHashesSince`](../../../src/Tables/MerkleState.php#L349-L356)
+#### [`getHashesSince`](../../../src/Tables/MerkleState.php#L359-L366)
 
 **API** · Returns `array`
 
@@ -433,7 +433,7 @@ Insert leaf with retry logic for deadlocks
 
 **Throws:** `BaseJsonException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `InputException`, `JsonException`, `NotImplementedException`, `SodiumException`, `TableException`
 
-#### [`historyCursor`](../../../src/Tables/MerkleState.php#L361-L371)
+#### [`historyCursor`](../../../src/Tables/MerkleState.php#L371-L381)
 
 Returns `?int`
 
@@ -443,7 +443,7 @@ Returns `?int`
 
 **Throws:** `DependencyException`
 
-#### [`getHashesAfter`](../../../src/Tables/MerkleState.php#L386-L416)
+#### [`getHashesAfter`](../../../src/Tables/MerkleState.php#L396-L426)
 
 Returns `array`
 
@@ -455,7 +455,7 @@ Returns `array`
 
 **Throws:** `BaseJsonException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `InputException`, `JsonException`, `NotImplementedException`, `SodiumException`, `TableException`
 
-#### [`lockPosition`](../../../src/Tables/MerkleState.php#L431-L441)
+#### [`lockPosition`](../../../src/Tables/MerkleState.php#L441-L451)
 
 Returns `void`
 
@@ -463,7 +463,7 @@ Internal processing for insertLeaf() above.
 
 **Throws:** `BaseJsonException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `InputException`, `JsonException`, `NotImplementedException`, `PDOException`, `SodiumException`
 
-#### [`proof`](../../../src/Tables/MerkleState.php#L525-L532)
+#### [`proof`](../../../src/Tables/MerkleState.php#L535-L542)
 
 Returns `array`
 
@@ -474,7 +474,7 @@ Returns `array`
 
 **Throws:** `CryptoException`, `SodiumException`, `TableException`
 
-#### [`tree`](../../../src/Tables/MerkleState.php#L543-L556)
+#### [`tree`](../../../src/Tables/MerkleState.php#L553-L566)
 
 Returns `FediE2EE\PKD\Crypto\Merkle\IncrementalTree`
 
@@ -623,7 +623,7 @@ Returns `string`
 
 **Throws:** `RandomException`
 
-#### [`lookup`](../../../src/Tables/PublicKeys.php#L136-L184)
+#### [`lookup`](../../../src/Tables/PublicKeys.php#L136-L186)
 
 Returns `array`
 
@@ -634,7 +634,7 @@ Returns `array`
 
 **Throws:** `BaseJsonException`, `CipherSweetException`, `CryptoOperationException`, `DateMalformedStringException`, `InvalidCiphertextException`, `SodiumException`
 
-#### [`getRecord`](../../../src/Tables/PublicKeys.php#L199-L232)
+#### [`getRecord`](../../../src/Tables/PublicKeys.php#L201-L234)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -644,7 +644,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `CacheException`, `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `DependencyException`, `InvalidCiphertextException`, `SodiumException`, `TableException`
 
-#### [`getPublicKeysFor`](../../../src/Tables/PublicKeys.php#L249-L316)
+#### [`getPublicKeysFor`](../../../src/Tables/PublicKeys.php#L251-L318)
 
 Returns `array`
 
@@ -655,11 +655,11 @@ Returns `array`
 
 **Throws:** `ArrayKeyException`, `BaseJsonException`, `BlindIndexNotFoundException`, `CacheException`, `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `DateMalformedStringException`, `DependencyException`, `InvalidCiphertextException`, `SodiumException`, `TableException`
 
-#### [`getNextPrimaryKey`](../../../src/Tables/PublicKeys.php#L318-L325)
+#### [`getNextPrimaryKey`](../../../src/Tables/PublicKeys.php#L320-L327)
 
 Returns `int`
 
-#### [`addKey`](../../../src/Tables/PublicKeys.php#L424-L432)
+#### [`addKey`](../../../src/Tables/PublicKeys.php#L426-L434)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -670,7 +670,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKey`](../../../src/Tables/PublicKeys.php#L450-L458)
+#### [`revokeKey`](../../../src/Tables/PublicKeys.php#L452-L460)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -681,7 +681,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L477-L485)
+#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L479-L487)
 
 Returns `bool`
 
@@ -691,7 +691,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `DuplicateRevocation`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L503-L511)
+#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L505-L513)
 
 Returns `bool`
 
@@ -702,7 +702,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`burnDown`](../../../src/Tables/PublicKeys.php#L891-L899)
+#### [`burnDown`](../../../src/Tables/PublicKeys.php#L893-L901)
 
 Returns `bool`
 
@@ -713,7 +713,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`fireproof`](../../../src/Tables/PublicKeys.php#L1007-L1015)
+#### [`fireproof`](../../../src/Tables/PublicKeys.php#L1009-L1017)
 
 Returns `bool`
 
@@ -724,7 +724,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1095-L1103)
+#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1097-L1105)
 
 Returns `bool`
 
@@ -735,7 +735,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1183-L1191)
+#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1185-L1193)
 
 Returns `bool`
 
