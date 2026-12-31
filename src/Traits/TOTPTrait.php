@@ -39,7 +39,7 @@ use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
 use SodiumException;
 use Throwable;
-use function floor, hash_equals, hash_hmac, is_null, pack, sprintf, substr, time, unpack;
+use function floor, hash_equals, hash_hmac, is_null, min, pack, sprintf, substr, time, unpack;
 
 trait TOTPTrait
 {
@@ -57,12 +57,13 @@ trait TOTPTrait
     public static function verifyTOTP(
         #[SensitiveParameter] string $secret,
         #[SensitiveParameter] string $otp,
-        int    $windows = 2,
+        int $windows = 2,
         ?int $time = null
     ): ?int {
         $time ??= time();
-        for ($i = -$windows; $i <= $windows; $i++) {
-            $trialTime = $time + ($i * self::TOTP_WINDOW_TIME);
+        $windows = min($windows, 2);
+        for ($i = 0; $i <= $windows; $i++) {
+            $trialTime = $time - ($i * self::TOTP_WINDOW_TIME);
             $expected = self::generateTOTP($secret, $trialTime);
             if (hash_equals($expected, $otp)) {
                 return (int) floor($trialTime / self::TOTP_WINDOW_TIME);

@@ -92,7 +92,7 @@ class TotpDisenroll implements RequestHandlerInterface, LimitingHandlerInterface
         } catch (Throwable) {
             return $this->error('Invalid operator HTTP signature', 401);
         }
-        return $this->withTotpLock(function () use ($body, $sub) {
+        return $this->withTotpLock(function () use ($body, $sub, $request) {
             try {
                 $domain = $this->validateTotpRequest(
                     $body,
@@ -111,10 +111,10 @@ class TotpDisenroll implements RequestHandlerInterface, LimitingHandlerInterface
             }
             $ts = $this->verifyTOTP($totp['secret'], $sub['otp'], time: $this->config()->now());
             if (is_null($ts)) {
-                return $this->error('Invalid TOTP code', 403);
+                return $this->totpError($request, $domain, 'Invalid TOTP code');
             }
             if ($ts <= $totp['last_time_step']) {
-                return $this->error('TOTP code already used', 403);
+                return $this->totpError($request, $domain, 'TOTP code already used');
             }
 
             $this->totpTable->deleteSecret($domain);

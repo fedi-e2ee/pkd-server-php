@@ -140,7 +140,6 @@ class ListAuxDataTest extends TestCase
         $addAux = new AddAuxData($canonical, 'test', 'test-data');
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
         $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);

@@ -52,6 +52,7 @@ use FediE2EE\PKDServer\Tables\Records\{
 };
 use PHPUnit\Framework\Attributes\{
     CoversClass,
+    TestWith,
     UsesClass
 };
 use PHPUnit\Framework\TestCase;
@@ -97,12 +98,14 @@ class ReplicasTest extends TestCase
      * @throws SodiumException
      * @throws TableException
      */
-    public function testHandle(): void
+    #[TestWith(['localhost', 'https://localhost'])]
+    #[TestWith(['https://source.example.test', 'https://source.example.test'])]
+    #[TestWith(['https://source.example.test/log', 'https://source.example.test/log'])]
+    public function testHandle(string $hostname, string $expected): void
     {
         $hpke = $this->config()->getHPKE();
 
         // First, create a new peer that we replicate.
-        // For simplicity, we replicate ourselves!
         $peersTable = $this->table('Peers');
         if (!($peersTable instanceof Peers)) {
             $this->fail('peers table is not the right type');
@@ -111,7 +114,7 @@ class ReplicasTest extends TestCase
         /** @var Peer $newPeer */
         $newPeer = $peersTable->create(
             $this->config->getSigningKeys()->publicKey,
-            'localhost',
+            $hostname,
             false,
             true,
             RewrapConfig::from($hpke->cs, $hpke->encapsKey)
@@ -127,10 +130,10 @@ class ReplicasTest extends TestCase
         $decoded = json_decode($contents, true);
 
         $this->assertArrayHasKey('!pkd-context', $decoded);
-        $this->assertArrayHasKey('time', $decoded);
+        $this->assertArrayHasKey('current-time', $decoded);
         $this->assertArrayHasKey('replicas', $decoded);
         $this->assertIsString($decoded['!pkd-context']);
-        $this->assertIsString($decoded['time']);
+        $this->assertIsString($decoded['current-time']);
         $this->assertIsArray($decoded['replicas']);
         $this->assertSame('fedi-e2ee:v1/api/replicas', $decoded['!pkd-context']);
         $found = false;
@@ -140,6 +143,7 @@ class ReplicasTest extends TestCase
             $this->assertStringStartsWith('https://', $replica['ref']);
             $this->assertNotSame('https://', $replica['ref']);
             if ($replica['id'] === $newPeer->uniqueId) {
+                $this->assertSame($expected, $replica['ref']);
                 $found = true;
             }
         }

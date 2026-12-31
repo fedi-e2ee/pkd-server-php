@@ -95,7 +95,7 @@ class TotpEnroll implements RequestHandlerInterface, LimitingHandlerInterface
         } catch (Throwable) {
             return $this->error('Invalid operator HTTP signature', 401);
         }
-        return $this->withTotpLock(function () use ($body, $sub) {
+        return $this->withTotpLock(function () use ($body, $sub, $request) {
             try {
                 $domain = $this->validateTotpRequest(
                     $body,
@@ -116,22 +116,22 @@ class TotpEnroll implements RequestHandlerInterface, LimitingHandlerInterface
                     $sub['totp-secret'],
                 );
             } catch (Throwable) {
-                return $this->error('Invalid encrypted TOTP secret', 406);
+                return $this->totpError($request, $domain, 'Invalid encrypted TOTP secret', 406);
             }
             if (strlen($decryptedSecret) !== 32) {
-                return $this->error('Expected a 256-bit TOTP secret', 406);
+                return $this->totpError($request, $domain, 'Expected a 256-bit TOTP secret', 406);
             }
 
             $tsCurrent = self::verifyTOTP($decryptedSecret, $sub['otp-current'], time: $this->config()->now());
             $tsPrevious = self::verifyTOTP($decryptedSecret, $sub['otp-previous'], time: $this->config()->now());
             if (is_null($tsCurrent)) {
-                return $this->error('Invalid TOTP codes', 406);
+                return $this->totpError($request, $domain, 'Invalid TOTP codes', 406);
             }
             if (is_null($tsPrevious)) {
-                return $this->error('Invalid TOTP codes', 406);
+                return $this->totpError($request, $domain, 'Invalid TOTP codes', 406);
             }
             if ($tsCurrent !== $tsPrevious + 1) {
-                return $this->error('TOTP codes must be increasing', 406);
+                return $this->totpError($request, $domain, 'TOTP codes must be increasing', 406);
             }
 
             if ($this->totpTable->getSecretByDomain($domain)) {

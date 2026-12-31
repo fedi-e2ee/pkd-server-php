@@ -52,7 +52,7 @@ use ParagonIE\PQCrypto\Exception\{
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
 use SodiumException;
-use function hash_equals, is_null, is_string, json_decode;
+use function is_null, is_string, json_decode;
 
 class AuxData extends Table
 {
@@ -114,7 +114,7 @@ class AuxData extends Table
             $insertTime = new DateTimeImmutable((string) $row['inserttime'])->getTimestamp();
             $results[] = [
                 'record-root' => $row['recordroot'],
-                'aux-id' => $row['auxdataid'],
+                'aux-id' => self::wireAuxDataId($row['auxdataid']),
                 'aux-type' => $row['auxdatatype'],
                 'created' => (string) $insertTime,
             ];
@@ -135,6 +135,10 @@ class AuxData extends Table
      */
     public function getAuxDataById(int $actorId, string $auxId): array
     {
+        $storageId = self::normalizeAuxDataId($auxId);
+        if (is_null($storageId)) {
+            return [];
+        }
         $row = $this->db->row(
             "SELECT
                 ad.actorauxdataid,
@@ -154,7 +158,7 @@ class AuxData extends Table
             WHERE
                 ad.actorid = ? AND ad.auxdataid = ? AND ad.trusted",
             $actorId,
-            $auxId
+            $storageId
         );
         if (!$row) {
             return [];
@@ -290,10 +294,7 @@ class AuxData extends Table
         $encryptor = $this->getCipher();
         $maxId = (int) $this->db->cell("SELECT MAX(actorauxdataid) FROM pkd_actors_auxdata");
         $nextId = $maxId + 1;
-        $auxDataId = self::getAuxDataId($type, $data);
-        if (isset($actionData['aux-id']) && !hash_equals($actionData['aux-id'], $auxDataId)) {
-            throw new ProtocolException('Auxiliary data identifier mismatch');
-        }
+        $auxDataId = self::resolveAuxDataId($actionData);
         if ($this->db->exists(
             'SELECT 1 FROM pkd_actors_auxdata WHERE actorid = ? AND auxdataid = ? AND trusted',
             $actor->getPrimaryKey(),
@@ -411,14 +412,7 @@ class AuxData extends Table
             throw new ProtocolException('Invalid signature');
         }
 
-        $id = $actionData['aux-id'] ?? null;
-        if (isset($actionData['aux-data'])) {
-            $computed = self::getAuxDataId($actionData['aux-type'], $actionData['aux-data']);
-            if ($id !== null && $computed !== $id) {
-                throw new ProtocolException('Auxiliary data identifier mismatch');
-            }
-            $id = $computed;
-        }
+        $id = self::resolveAuxDataId($actionData);
         return $this->db->update(
             'pkd_actors_auxdata',
             ['trusted' => false, 'revokeleaf' => $leaf->getPrimaryKey()],

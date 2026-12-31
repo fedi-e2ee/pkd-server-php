@@ -8,7 +8,9 @@ use FediE2EE\PKD\Crypto\{
     ActivityPub\WebFinger as PKDCryptoWebFinger,
     AttributeEncryption\AttributeKeyMap,
     Merkle\IncrementalTree,
+    Exceptions\InputException,
     Protocol\Handler,
+    Protocol\HPKEAdapter,
     Revocation,
     SecretKey,
     SymmetricKey
@@ -450,19 +452,23 @@ class ActorLifecycleTest extends TestCase
         $fireproof = new Fireproof($canonical, new DateTimeImmutable());
         $akm = new AttributeKeyMap();
         $akm->addKey('actor', SymmetricKey::generate());
-        $akm->addKey('public-key', SymmetricKey::generate());
         $bundle = $handler->handle($fireproof->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
-        $encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs);
+
+        $invalid = json_decode($bundle->toString());
+        $invalid->{'symmetric-keys'}->{'public-key'} = Base64UrlSafe::encodeUnpadded(random_bytes(32));
+        $plaintext = json_encode($invalid, JSON_THROW_ON_ERROR);
+        $hpke = new HPKEAdapter($serverHpke->cs);
+        $encrypted = $hpke->seal($encapsKey, $plaintext);
         try {
             $protocol->fireproof($encrypted, $canonical);
             self::fail('An unrelated public-key attribute key must be rejected');
+        } catch (InputException $e) {
+            $this->assertSame('Unexpected attribute key for Fireproof', $e->getMessage());
         } catch (ProtocolException $e) {
             $this->assertStringContainsString('Unexpected encryption key', $e->getMessage());
         }
         $this->assertSame($latestRoot, $merkleState->getLatestRoot());
 
-        $akm = new AttributeKeyMap()->addRandomKey('actor');
-        $bundle = $handler->handle($fireproof->encrypt($akm, $latestRoot), $keypair, $akm, $latestRoot);
         $protocol->fireproof($handler->hpkeEncrypt($bundle, $encapsKey, $serverHpke->cs), $canonical);
 
         $rewrapped = $db->run("SELECT * FROM pkd_merkle_leaf_rewrapped_keys WHERE peer = ?", $peerId);

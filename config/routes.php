@@ -2,10 +2,7 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Config;
 
-use FediE2EE\PKDServer\{
-    Middleware\RateLimitMiddleware,
-    RequestHandlers\IndexPage
-};
+use FediE2EE\PKDServer\RequestHandlers\IndexPage;
 use FediE2EE\PKDServer\RequestHandlers\ActivityPub\{
     Finger,
     Inbox,
@@ -44,7 +41,7 @@ if (file_exists(__DIR__ . '/local/routes.php')) {
 }
 $router = new Router();
 
-$router->group('/api', function(RouteGroup $r) use ($router) {
+$router->group('/api', function (RouteGroup $r) {
     $r->map('GET', '/history/since/{hash}', HistorySince::class);
     $r->map('GET', '/history/view/{hash}', HistoryView::class);
     $r->map('GET', '/history', History::class);
@@ -77,16 +74,11 @@ $router->group('/api', function(RouteGroup $r) use ($router) {
 
     $r->map('POST', '/checkpoint', Checkpoint::class);
     $r->map('POST', '/history/cosign/{hash}', HistoryCosign::class);
-    $r->map('POST', '/burndown', BurnDown::class)
-        ->lazyMiddleware(RateLimitMiddleware::class);
-    $r->map('POST', '/revoke', Revoke::class)
-        ->lazyMiddleware(RateLimitMiddleware::class);
-    $r->map('POST', '/totp/enroll', TotpEnroll::class)
-        ->lazyMiddleware(RateLimitMiddleware::class);
-    $r->map('POST', '/totp/disenroll', TotpDisenroll::class)
-        ->lazyMiddleware(RateLimitMiddleware::class);
-    $r->map('POST', '/totp/rotate', TotpRotate::class)
-        ->lazyMiddleware(RateLimitMiddleware::class);
+    $r->map('POST', '/burndown', BurnDown::class);
+    $r->map('POST', '/revoke', Revoke::class);
+    $r->map('POST', '/totp/enroll', TotpEnroll::class);
+    $r->map('POST', '/totp/disenroll', TotpDisenroll::class);
+    $r->map('POST', '/totp/rotate', TotpRotate::class);
 });
 // ActivityPub integration
 $router->map('GET', '/.well-known/webfinger', Finger::class);

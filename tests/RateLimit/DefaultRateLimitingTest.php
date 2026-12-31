@@ -420,6 +420,24 @@ class DefaultRateLimitingTest extends TestCase
      * @throws DependencyException
      * @throws RandomException
      */
+    public function testIndependentConfigurationsSharePenalties(): void
+    {
+        $first = require dirname(__DIR__, 2) . '/config/rate-limiting.php';
+        $second = require dirname(__DIR__, 2) . '/config/rate-limiting.php';
+        $id = bin2hex(random_bytes(16));
+        try {
+            $first->recordPenalty('ip', $id);
+            $this->assertSame(1, $second->getStorage()->get('ip', $id)?->failures);
+        } finally {
+            $first->getStorage()->delete('ip', $id);
+        }
+    }
+
+    /**
+     * @throws DateMalformedIntervalStringException
+     * @throws DependencyException
+     * @throws RandomException
+     */
     public function testRecordPenaltyPersistence(): void
     {
         $storage = $this->getStorage();

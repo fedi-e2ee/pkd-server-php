@@ -95,7 +95,7 @@ class TotpRotate implements RequestHandlerInterface, LimitingHandlerInterface
         } catch (Throwable) {
             return $this->error('Invalid operator HTTP signature', 401);
         }
-        return $this->withTotpLock(function () use ($body, $sub) {
+        return $this->withTotpLock(function () use ($body, $sub, $request) {
             try {
                 $domain = $this->validateTotpRequest(
                     $body,
@@ -114,10 +114,10 @@ class TotpRotate implements RequestHandlerInterface, LimitingHandlerInterface
             }
             $tsOld = $this->verifyTOTP($oldTotp['secret'], $sub['old-otp'], time: $this->config()->now());
             if (is_null($tsOld)) {
-                return $this->error('Invalid old TOTP code', 403);
+                return $this->totpError($request, $domain, 'Invalid old TOTP code');
             }
             if ($tsOld <= $oldTotp['last_time_step']) {
-                return $this->error('Old TOTP code already used', 403);
+                return $this->totpError($request, $domain, 'Old TOTP code already used');
             }
 
             $hpke = $this->config()->getHPKE();
@@ -128,21 +128,21 @@ class TotpRotate implements RequestHandlerInterface, LimitingHandlerInterface
                     $sub['new-totp-secret']
                 );
             } catch (Throwable) {
-                return $this->error('Invalid encrypted TOTP secret', 406);
+                return $this->totpError($request, $domain, 'Invalid encrypted TOTP secret', 406);
             }
             if (strlen($newSecret) !== 32) {
-                return $this->error('Expected a 256-bit TOTP secret', 406);
+                return $this->totpError($request, $domain, 'Expected a 256-bit TOTP secret', 406);
             }
             $tsNewCurrent = $this->verifyTOTP($newSecret, $sub['new-otp-current'], time: $this->config()->now());
             $tsNewPrevious = $this->verifyTOTP($newSecret, $sub['new-otp-previous'], time: $this->config()->now());
             if (is_null($tsNewCurrent)) {
-                return $this->error('Invalid new TOTP codes', 406);
+                return $this->totpError($request, $domain, 'Invalid new TOTP codes', 406);
             }
             if (is_null($tsNewPrevious)) {
-                return $this->error('Invalid new TOTP codes', 406);
+                return $this->totpError($request, $domain, 'Invalid new TOTP codes', 406);
             }
             if ($tsNewCurrent !== $tsNewPrevious + 1) {
-                return $this->error('New TOTP codes must be increasing', 406);
+                return $this->totpError($request, $domain, 'New TOTP codes must be increasing', 406);
             }
 
             $this->totpTable->updateSecret($domain, $newSecret, $tsNewCurrent);

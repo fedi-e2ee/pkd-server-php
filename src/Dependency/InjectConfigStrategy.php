@@ -4,6 +4,8 @@ namespace FediE2EE\PKDServer\Dependency;
 
 use FediE2EE\PKDServer\{
     Exceptions\DependencyException,
+    Interfaces\LimitingHandlerInterface,
+    Middleware\RateLimitMiddleware,
     ServerConfig
 };
 use League\Route\Route;
@@ -13,6 +15,7 @@ use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
 };
+use Psr\Http\Server\RequestHandlerInterface;
 use function call_user_func_array, is_array, is_object, method_exists;
 
 class InjectConfigStrategy extends ApplicationStrategy
@@ -48,6 +51,13 @@ class InjectConfigStrategy extends ApplicationStrategy
             $controller = $callable[0];
             if (is_object($controller) && method_exists($controller, 'injectConfig')) {
                 $controller->injectConfig($this->config);
+            }
+            if (
+                $callable[1] === 'handle'
+                && $controller instanceof RequestHandlerInterface
+                && $controller instanceof LimitingHandlerInterface
+            ) {
+                return (new RateLimitMiddleware($this->config))->process($request, $controller);
             }
         } elseif (is_object($callable) && method_exists($callable, 'injectConfig')) {
             $callable->injectConfig($this->config);

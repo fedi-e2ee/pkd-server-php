@@ -19,6 +19,7 @@ use FediE2EE\PKDServer\Exceptions\{
     TableException
 };
 use FediE2EE\PKDServer\Tables\{
+    AuxData,
     Peers,
     Records\Peer,
     ReplicaHistory
@@ -184,35 +185,60 @@ class ReplicaInfo implements RequestHandlerInterface
             }
             $keys = in_array($operation, ['get-keys', 'key-info'], true);
             $list = in_array($operation, ['get-keys', 'aux-info'], true);
-            try {
-                $hints = $keys && $actor['keys'] ? $witness->keyHints($peer, $actorId) : [];
-            } catch (Throwable) {
-                return $this->error('Source key identifiers unavailable', 503);
+            if ($keys) {
+                $records = $actor['keys'];
+                $field = 'public-keys';
+                $id = (string) $request->getAttribute('key_id');
+            } else {
+                $records = $actor['aux'];
+                $field = 'auxiliary';
+                $id = (string) $request->getAttribute('aux_data_id');
             }
+
+            $hints = [];
+            if ($keys && !empty($records)) {
+                try {
+                    $hints = $witness->keyHints($peer, $actorId);
+                } catch (Throwable) {
+                    return $this->error('Source key identifiers unavailable', 503);
+                }
+            }
+            $storageId = null;
+            if ($operation === 'get-aux') {
+                $storageId = AuxData::normalizeAuxDataId($id);
+            }
+
             $rows = [];
             $history = new ReplicaHistory($this->config());
-            foreach ($actor[$keys ? 'keys' : 'aux'] as $row) {
+            foreach ($records as $identity => $row) {
                 $row += $history->evidence($peer, $row['record-root']);
                 if ($keys) {
                     if (!isset($hints[$row['entry']])) {
                         return $this->error('Source key identifier unavailable for this enrollment', 503);
                     }
                     $row['key-id'] = $hints[$row['entry']];
+                    if ($operation === 'key-info' && $row['key-id'] !== $id) {
+                        continue;
+                    }
+                } elseif ($operation === 'get-aux') {
+                    if ($identity !== $storageId) {
+                        continue;
+                    }
+                    $row['aux-id'] = $id;
                 }
                 if ($list) {
                     unset($row['aux-data']);
                     $rows[] = $row;
-                } elseif (($keys ? $row['key-id'] : $row['aux-id'])
-                    === $request->getAttribute($keys ? 'key_id' : 'aux_data_id')) {
-                    return $this->json($result + $row + ['revoked' => null, 'revoke-root' => null]);
+                    continue;
                 }
+                return $this->json($result + $row + ['revoked' => null, 'revoke-root' => null]);
             }
             if (!$list) {
                 return $this->error('Record not found', 404);
             }
             return $this->json($result + [
                 'merkle-root' => $peer->latestRoot, 'tree-size' => (string) $peer->tree->getSize(),
-                ($keys ? 'public-keys' : 'auxiliary') => $rows,
+                $field => $rows,
             ]);
         });
     }

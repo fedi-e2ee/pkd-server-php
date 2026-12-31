@@ -9,6 +9,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     JsonException
 };
 use FediE2EE\PKDServer\{
+    Interfaces\LimitingHandlerInterface,
     Meta\Route,
     Tables\ActivityStreamQueue,
     Traits\ActivityStreamsTrait,
@@ -33,7 +34,7 @@ use Psr\Http\Message\{
 use SodiumException;
 use function defined;
 
-class Inbox implements RequestHandlerInterface
+class Inbox implements RequestHandlerInterface, LimitingHandlerInterface
 {
     use ActivityStreamsTrait;
     use ReqTrait;
@@ -64,7 +65,7 @@ class Inbox implements RequestHandlerInterface
      * @throws NotImplementedException
      * @throws SodiumException
      */
-    #[Route("/user/{user_id}/inbox")]
+    #[Route("/users/{user_id}/inbox")]
     #[Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
@@ -78,12 +79,18 @@ class Inbox implements RequestHandlerInterface
             return $this->json([], 202);
         } catch (FetchException $ex) {
             $this->config()->getLogger()->error($ex->getMessage(), $ex->getTrace());
-            return $this->error('Failed to verify message origin', 500);
+            return $this->error('Failed to verify message origin', 401);
         } catch (HttpSignatureException $ex) {
             $this->config()->getLogger()->error($ex->getMessage(), $ex->getTrace());
-            return $this->error('HTTP Signature verification failed', 500);
+            return $this->error('HTTP Signature verification failed', 401);
         } catch (ActivityPubException $ex) {
             return $this->error($ex->getMessage());
         }
+    }
+
+    #[Override]
+    public function getEnabledRateLimits(): array
+    {
+        return ['ip', 'actor', 'domain'];
     }
 }

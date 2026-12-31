@@ -173,7 +173,6 @@ class ApiTest extends TestCase
         $addAux = new AddAuxData($canonical, 'test', 'test');
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
         $latestRoot = $merkleState->getLatestRoot();
         $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
@@ -344,10 +343,10 @@ class ApiTest extends TestCase
         $protocol->addKey($encryptedForServer, $canonical);
 
         // Add aux data
-        $addAux = new AddAuxData($canonical, 'test', 'test-data');
+        $auxId = 'owjIAXLU6qOzNs3BfnF-Domk4isHEqM5eZs6J5KAtjg';
+        $addAux = new AddAuxData($canonical, 'test', 'test-data', $auxId);
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
         $latestRoot = $merkleState->getLatestRoot();
         $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
@@ -381,7 +380,7 @@ class ApiTest extends TestCase
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertCount(1, $body['auxiliary']);
         $this->assertSame('test', $body['auxiliary'][0]['aux-type']);
-        $auxId = $body['auxiliary'][0]['aux-id'];
+        $this->assertSame($auxId, $body['auxiliary'][0]['aux-id']);
 
         $request = $this->makeGetRequest('/api/actor/' . urlencode($actorId) . '/auxiliary/' . $auxId);
         $request = $request->withAttribute('actor_id', $actorId);
@@ -405,6 +404,14 @@ class ApiTest extends TestCase
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertSame('test', $body['aux-type']);
         $this->assertSame('test-data', $body['aux-data']);
+        $this->assertSame($auxId, $body['aux-id']);
+
+        $legacy = 'umemqals2tvkhmzwzxax44l6b2e2jyrla4jkgolztm5cpeuawy4a';
+        $request = $request->withAttribute('aux_data_id', $legacy);
+        $response = $getAuxDataHandler->handle($request);
+        $this->assertSame(200, $response->getStatusCode());
+        $body = json_decode($response->getBody()->getContents(), true);
+        $this->assertSame($legacy, $body['aux-id']);
         $this->assertNotInTransaction();
     }
 

@@ -12,6 +12,7 @@ use FediE2EE\PKDServer\Exceptions\{
     CacheException,
     DependencyException
 };
+use FediE2EE\PKDServer\Interfaces\RateLimitInterface;
 use GuzzleHttp\Exception\GuzzleException;
 use JsonException as BaseJsonException;
 use Laminas\Diactoros\{
@@ -24,7 +25,10 @@ use ParagonIE\PQCrypto\Exception\{
     MLDSAInternalException,
     PQCryptoCompatException
 };
-use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\{
+    ResponseInterface,
+    ServerRequestInterface
+};
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
 use SodiumException;
@@ -85,6 +89,7 @@ trait ReqTrait
             'error' => match ($code) {
                 401 => 'unauthorized',
                 404 => 'not_found',
+                405 => 'method_not_allowed',
                 409 => 'duplicate_message',
                 429 => 'rate_limited',
                 503 => 'unavailable',
@@ -93,6 +98,30 @@ trait ReqTrait
             },
             'message' => $message,
         ], $code);
+    }
+
+    /**
+     * @return ResponseInterface
+     * @throws BaseJsonException
+     * @throws CryptoException
+     * @throws DependencyException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
+     * @throws SodiumException
+     */
+    protected function totpError(
+        ServerRequestInterface $request,
+        string $domain,
+        string $message,
+        int $code = 403
+    ): ResponseInterface {
+        $limit = $request->getAttribute(RateLimitInterface::class);
+        if ($limit instanceof RateLimitInterface && $limit->shouldEnforce('domain')) {
+            $limit->recordPenalty('domain', $domain);
+        }
+        return $this->error($message, $code);
     }
 
     /**

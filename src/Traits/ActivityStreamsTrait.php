@@ -20,7 +20,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\SimpleCache\InvalidArgumentException;
 use SodiumException;
 use stdClass;
-use function json_decode, json_last_error_msg, property_exists;
+use function is_string, json_decode, json_last_error_msg;
 
 trait ActivityStreamsTrait
 {
@@ -50,15 +50,19 @@ trait ActivityStreamsTrait
         if (!($decoded instanceof stdClass)) {
             throw new ActivityPubException('Invalid JSON: ' . json_last_error_msg());
         }
-        if (!property_exists($decoded, 'actor')) {
+        if (!is_string($decoded->actor ?? null)) {
             throw new ActivityPubException('No actor provided');
+        }
+
+        if (!$message->hasHeader('Signature') || !$message->hasHeader('Signature-Input')) {
+            throw new HttpSignatureException('Missing HTTP Signature');
         }
 
         // Ensure HTTP Signature is valid
         $publicKey = $this->webfinger()->getPublicKey($decoded->actor);
         $sig = new HttpSignature();
         if (!$sig->verifyBody($publicKey, $message)) {
-            throw new ActivityPubException('Invalid HTTP Signature');
+            throw new HttpSignatureException('Invalid HTTP Signature');
         }
         return ActivityStream::fromDecoded($decoded);
     }

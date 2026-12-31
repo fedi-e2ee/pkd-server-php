@@ -116,6 +116,7 @@ use ParagonIE\PQCrypto\Exception\{
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
+    TestWith,
     UsesClass,
     UsesTrait
 };
@@ -914,7 +915,11 @@ class ProtocolTest extends TestCase
      * @throws SodiumException
      * @throws TableException
      */
-    public function testAddAuxData(): void
+    #[TestWith(['test', null])]
+    #[TestWith(['test', '9-2UxeVS6FFgi8tmS7YXo_aNNBHx847UZe8PR0sRC0Q'])]
+    #[TestWith([null, '9-2UxeVS6FFgi8tmS7YXo_aNNBHx847UZe8PR0sRC0Q'])]
+    #[TestWith([null, '67wzjrpfklufcyelzntexnqxup3i2nar6hzy5vdf54huosyrbnca'])]
+    public function testAddAuxData(?string $data, ?string $id): void
     {
         $this->clearOldTransaction($this->config);
         $this->truncateTables();
@@ -954,7 +959,6 @@ class ProtocolTest extends TestCase
         $addAuxData = new AddAuxData($canonEve, 'test', 'test');
         $akm2 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
         $encryptedMsg2 = $addAuxData->encrypt($akm2, $latestRoot2);
         $bundle2 = $handler->handle($encryptedMsg2, $actorKey, $akm2, $latestRoot2);
@@ -972,11 +976,12 @@ class ProtocolTest extends TestCase
 
         // 3. RevokeAuxData
         $latestRoot4 = $merkleState->getLatestRoot();
-        $revokeAuxData = new RevokeAuxData($canonEve, 'test', 'test');
+        $revokeAuxData = new RevokeAuxData($canonEve, 'test', $data, $id);
         $akm3 = new AttributeKeyMap()
-            ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
-            ->addKey('aux-data', SymmetricKey::generate());
+            ->addKey('actor', SymmetricKey::generate());
+        if ($data !== null) {
+            $akm3->addKey('aux-data', SymmetricKey::generate());
+        }
         $encryptedMsg3 = $revokeAuxData->encrypt($akm3, $latestRoot3);
         $bundle3 = $handler->handle($encryptedMsg3, $actorKey, $akm3, $latestRoot4);
         $encryptedForServer3 = $handler->hpkeEncrypt(
@@ -989,6 +994,17 @@ class ProtocolTest extends TestCase
         $this->assertTrue($result);
         $latestRoot5 = $merkleState->getLatestRoot();
         $this->assertKeyRewrapped($latestRoot5, 'Key should be rewrapped after revokeAuxData');
+
+        $replay = new ReplayState(
+            $this->config,
+            $this->config->getSigningKeys()->publicKey,
+            $this->config->getParams()->logUrl
+        );
+        foreach ($merkleState->getHashesAfter(0, 3) as $row) {
+            $replay->append($row);
+        }
+        $this->assertSame($latestRoot5, $replay->tree->getEncodedRoot());
+        $this->assertSame([], $replay->actor($canonEve)['aux']);
         $this->ensureMerkleStateUnlocked();
         $this->assertNotInTransaction();
     }
@@ -1037,17 +1053,26 @@ class ProtocolTest extends TestCase
             $latestRoot1
         );
 
-        $extraKeys = new AttributeKeyMap()->addRandomKey('test');
-        $invalid = $handler->handle($checkpoint, $directoryKey, $extraKeys, $latestRoot1);
+        $extraKey = SymmetricKey::generate();
+        $extraKeys = new AttributeKeyMap();
+        $extraKeys->addKey('test', $extraKey);
+        $bundle = $handler->handle($checkpoint, $directoryKey, new AttributeKeyMap(), $latestRoot1);
+        // Add the unexpected key on the wire so the server receives the invalid checkpoint.
+        $invalid = json_decode($bundle->toString());
+        $invalid->{'symmetric-keys'} = [
+            'test' => Base64UrlSafe::encodeUnpadded($extraKey->getBytes()),
+        ];
+        $message = json_encode($invalid, JSON_THROW_ON_ERROR);
         try {
-            $this->protocol->checkpoint($invalid->toString());
+            $this->protocol->checkpoint($message);
             self::fail('A plaintext checkpoint cannot contain attribute keys');
+        } catch (InputException $e) {
+            $this->assertSame('Unexpected attribute key for Checkpoint', $e->getMessage());
         } catch (ProtocolException $e) {
             $this->assertStringContainsString('Unexpected encryption key', $e->getMessage());
         }
         $this->assertSame($latestRoot1, $merkleState->getLatestRoot());
 
-        $bundle = $handler->handle($checkpoint, $directoryKey, new AttributeKeyMap(), $latestRoot1);
         $this->assertNotInTransaction();
         $this->mockCheckpointInfo($this->config, $directoryKey);
         $result = $this->protocol->checkpoint($bundle->toString());

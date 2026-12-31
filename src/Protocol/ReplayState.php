@@ -403,10 +403,7 @@ final class ReplayState
             case 'AddAuxData':
             case 'RevokeAuxData':
                 $type = $m['aux-type'];
-                $auxId = isset($m['aux-data']) ? self::getAuxDataId($type, $m['aux-data']) : $m['aux-id'];
-                if (isset($m['aux-id']) && $auxId !== $m['aux-id']) {
-                    throw new ProtocolException('Invalid auxiliary identifier');
-                }
+                $auxId = self::resolveAuxDataId($m);
                 if ($action === 'AddAuxData') {
                     $extension = $this->config->getAuxDataRegistry()->get(
                         $type,
@@ -419,7 +416,7 @@ final class ReplayState
                         throw new ProtocolException('Invalid auxiliary enrollment');
                     }
                     $actor['aux'][$auxId] = $row + [
-                            'aux-id' => $auxId,
+                            'aux-id' => self::wireAuxDataId($auxId),
                             'aux-type' => $type,
                             'aux-data' => $m['aux-data']
                         ];

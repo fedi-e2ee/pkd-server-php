@@ -15,7 +15,6 @@ use function array_values,
     min,
     pack,
     parse_url,
-    property_exists,
     trim,
     unpack;
 
@@ -150,21 +149,19 @@ trait NetworkTrait
 
     public function getRequestActor(ServerRequestInterface $request): ?string
     {
-        $body = $request->getBody()->getContents();
-        if (empty($body)) {
-            return null;
-        }
+        $body = (string) $request->getBody();
         $request->getBody()->rewind();
-
         $decoded = json_decode($body);
         if (!is_object($decoded)) {
             return null;
         }
-        if (!property_exists($decoded, 'actor')) {
-            return null;
-        }
 
-        $actorID = $decoded->actor;
+        $actorID = match ($request->getUri()->getPath()) {
+            '/api/totp/enroll' => $decoded->enrollment->{'actor-id'} ?? null,
+            '/api/totp/rotate' => $decoded->rotation->{'actor-id'} ?? null,
+            '/api/totp/disenroll' => $decoded->disenrollment->{'actor-id'} ?? null,
+            default => $decoded->actor ?? null,
+        };
         if (!is_string($actorID)) {
             return null;
         }

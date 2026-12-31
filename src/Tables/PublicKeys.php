@@ -41,6 +41,7 @@ use FediE2EE\PKDServer\Exceptions\{
     ConcurrentException,
     DependencyException,
     DuplicateRevocation,
+    InvalidTotpException,
     ProtocolException,
     TableException
 };
@@ -399,10 +400,10 @@ class PublicKeys extends Table
         }
         $ts = $this->verifyTOTP($totp['secret'], $otp, time: $this->config()->now());
         if (is_null($ts)) {
-            throw new ProtocolException('Invalid TOTP code');
+            throw new InvalidTotpException('Invalid TOTP code', $domain);
         }
         if ($ts <= $totp['last_time_step']) {
-            throw new ProtocolException('TOTP code already used');
+            throw new InvalidTotpException('TOTP code already used', $domain);
         }
         $totpTable->updateLastTimeStep($domain, $ts);
     }

@@ -67,12 +67,12 @@ class Replicas implements RequestHandlerInterface
         foreach ($this->peersTable->listReplicatingPeers() as $peer) {
             $peers [] = [
                 'id' => $peer->uniqueId,
-                'ref' => 'https://' . $peer->hostname,
+                'ref' => $peer->logUrl(),
             ];
         }
         return $this->json([
             '!pkd-context' => 'fedi-e2ee:v1/api/replicas',
-            'time' => $this->time(),
+            'current-time' => $this->time(),
             'replicas' => $peers,
         ]);
     }
