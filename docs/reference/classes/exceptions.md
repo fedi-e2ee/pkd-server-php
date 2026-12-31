@@ -9,6 +9,7 @@ Namespace: `FediE2EE\PKDServer\Exceptions`
 - [CacheException](#cacheexception) - class
 - [ConcurrentException](#concurrentexception) - class
 - [DependencyException](#dependencyexception) - class
+- [DuplicateRevocation](#duplicaterevocation) - class
 - [FetchException](#fetchexception) - class
 - [NetTraitException](#nettraitexception) - class
 - [ProtocolException](#protocolexception) - class
@@ -71,6 +72,18 @@ Namespace: `FediE2EE\PKDServer\Exceptions`
 **class** `FediE2EE\PKDServer\Exceptions\DependencyException`
 
 **File:** [`src/Exceptions/DependencyException.php`](../../../src/Exceptions/DependencyException.php)
+
+**Extends:** `FediE2EE\PKDServer\Exceptions\BaseException`
+
+**Implements:** `Stringable`, `Throwable`
+
+---
+
+## DuplicateRevocation
+
+**class** `FediE2EE\PKDServer\Exceptions\DuplicateRevocation`
+
+**File:** [`src/Exceptions/DuplicateRevocation.php`](../../../src/Exceptions/DuplicateRevocation.php)
 
 **Extends:** `FediE2EE\PKDServer\Exceptions\BaseException`
 

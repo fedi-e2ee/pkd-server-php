@@ -6,6 +6,7 @@ Namespace: `FediE2EE\PKDServer\Protocol`
 
 - [KeyWrapping](#keywrapping) - class
 - [Payload](#payload) - class
+- [ReplayState](#replaystate) - class
 - [RewrapConfig](#rewrapconfig) - class
 
 ---
@@ -26,7 +27,7 @@ Namespace: `FediE2EE\PKDServer\Protocol`
 
 ### Methods
 
-#### [`__construct`](../../../src/Protocol/KeyWrapping.php#L50-L56)
+#### [`__construct`](../../../src/Protocol/KeyWrapping.php#L47-L53)
 
 Returns `void`
 
@@ -36,7 +37,7 @@ Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`rewrapSymmetricKeys`](../../../src/Protocol/KeyWrapping.php#L70-L100)
+#### [`rewrapSymmetricKeys`](../../../src/Protocol/KeyWrapping.php#L67-L97)
 
 Returns `void`
 
@@ -49,7 +50,7 @@ Initiate a rewrapping of the symmetric keys associated with a record.
 
 **Throws:** `CacheException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `SodiumException`, `TableException`
 
-#### [`retrieveLocalWrappedKeys`](../../../src/Protocol/KeyWrapping.php#L107-L118)
+#### [`retrieveLocalWrappedKeys`](../../../src/Protocol/KeyWrapping.php#L105-L116)
 
 Returns `FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap`
 
@@ -57,9 +58,9 @@ Returns `FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap`
 
 - `$merkleRoot`: `string`
 
-**Throws:** `HPKEException`, `JsonException`, `TableException`
+**Throws:** `CryptoException`, `HPKEException`, `JsonException`, `TableException`
 
-#### [`hpkeWrapSymmetricKeys`](../../../src/Protocol/KeyWrapping.php#L120-L126)
+#### [`hpkeWrapSymmetricKeys`](../../../src/Protocol/KeyWrapping.php#L122-L128)
 
 Returns `string`
 
@@ -67,7 +68,9 @@ Returns `string`
 
 - `$keyMap`: `FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap`
 
-#### [`hpkeUnwrap`](../../../src/Protocol/KeyWrapping.php#L131-L135)
+**Throws:** `BaseJsonException`, `HPKEException`
+
+#### [`hpkeUnwrap`](../../../src/Protocol/KeyWrapping.php#L133-L147)
 
 Returns `string`
 
@@ -77,7 +80,7 @@ Returns `string`
 
 **Throws:** `HPKEException`
 
-#### [`serializeKeyMap`](../../../src/Protocol/KeyWrapping.php#L140-L154)
+#### [`serializeKeyMap`](../../../src/Protocol/KeyWrapping.php#L152-L166)
 
 Returns `string`
 
@@ -87,7 +90,7 @@ Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`deserializeKeyMap`](../../../src/Protocol/KeyWrapping.php#L159-L173)
+#### [`deserializeKeyMap`](../../../src/Protocol/KeyWrapping.php#L172-L186)
 
 Returns `FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap`
 
@@ -95,9 +98,9 @@ Returns `FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap`
 
 - `$plaintextJsonString`: `string`
 
-**Throws:** `JsonException`
+**Throws:** `CryptoException`, `JsonException`
 
-#### [`decryptAndGetRewrapped`](../../../src/Protocol/KeyWrapping.php#L190-L219)
+#### [`decryptAndGetRewrapped`](../../../src/Protocol/KeyWrapping.php#L202-L216)
 
 Returns `array`
 
@@ -110,20 +113,20 @@ Usage:
 - `$merkleRoot`: `string`
 - `$wrappedKeys`: `?string` = null
 
-**Throws:** `BundleException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `InvalidArgumentException`, `JsonException`, `SodiumException`
+**Throws:** `BaseJsonException`, `CryptoException`, `HPKEException`, `InputException`, `JsonException`, `NotImplementedException`, `TableException`
 
-#### [`unwrapLocalMessage`](../../../src/Protocol/KeyWrapping.php#L229-L236)
+#### [`unwrapLocalMessage`](../../../src/Protocol/KeyWrapping.php#L227-L262)
 
-Returns `array`
+Returns `?array`
 
 **Parameters:**
 
 - `$encryptedMessage`: `string`
-- `$wrappedKeys`: `string`
+- `$wrappedKeys`: `?string`
 
-**Throws:** `BundleException`, `CryptoException`, `HPKEException`, `InputException`, `JsonException`
+**Throws:** `BaseJsonException`, `CryptoException`, `HPKEException`, `JsonException`, `NotImplementedException`, `TableException`
 
-#### [`getRewrappedFor`](../../../src/Protocol/KeyWrapping.php#L242-L273)
+#### [`getRewrappedFor`](../../../src/Protocol/KeyWrapping.php#L268-L299)
 
 Returns `array`
 
@@ -133,7 +136,7 @@ Returns `array`
 
 **Throws:** `InputException`
 
-#### [`appCache`](../../../src/Protocol/KeyWrapping.php#L46-L49)
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -144,7 +147,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Protocol/KeyWrapping.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -154,7 +157,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Protocol/KeyWrapping.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -162,13 +165,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Protocol/KeyWrapping.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Protocol/KeyWrapping.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -178,7 +181,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Protocol/KeyWrapping.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -188,7 +191,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Protocol/KeyWrapping.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -196,7 +199,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Protocol/KeyWrapping.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -206,7 +209,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Protocol/KeyWrapping.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -216,7 +219,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Protocol/KeyWrapping.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -224,7 +227,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Protocol/KeyWrapping.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -234,7 +237,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Protocol/KeyWrapping.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -244,7 +247,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Protocol/KeyWrapping.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -255,7 +258,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Protocol/KeyWrapping.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -264,7 +267,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Protocol/KeyWrapping.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -274,7 +277,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Protocol/KeyWrapping.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -284,7 +287,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Protocol/KeyWrapping.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -294,7 +297,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Protocol/KeyWrapping.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -309,7 +312,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Protocol/KeyWrapping.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -322,7 +325,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Protocol/KeyWrapping.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -337,7 +340,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Protocol/KeyWrapping.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -353,7 +356,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Protocol/KeyWrapping.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -365,7 +368,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Protocol/KeyWrapping.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -377,7 +380,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Protocol/KeyWrapping.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -389,7 +392,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Protocol/KeyWrapping.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -399,7 +402,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Protocol/KeyWrapping.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -409,7 +412,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Protocol/KeyWrapping.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -433,13 +436,14 @@ Strip all newlines (CR, LF) characters from a string.
 
 | Property | Type | Description |
 |----------|------|-------------|
+| `$acceptedRoot` | `?string` |  |
 | `$message` | `FediE2EE\PKD\Crypto\Protocol\ProtocolMessageInterface` | (readonly)  |
 | `$keyMap` | `FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap` | (readonly)  |
 | `$rawJson` | `string` | (readonly)  |
 
 ### Methods
 
-#### [`__construct`](../../../src/Protocol/Payload.php#L17-L21)
+#### [`__construct`](../../../src/Protocol/Payload.php#L27-L31)
 
 Returns `void`
 
@@ -449,7 +453,43 @@ Returns `void`
 - `$keyMap`: `FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap`
 - `$rawJson`: `string`
 
-#### [`decrypt`](../../../src/Protocol/Payload.php#L23-L29)
+#### [`sameOrigin`](../../../src/Protocol/Payload.php#L33-L40)
+
+static · Returns `bool`
+
+**Parameters:**
+
+- `$first`: `string`
+- `$second`: `string`
+
+#### [`encryptedFields`](../../../src/Protocol/Payload.php#L46-L63)
+
+static · Returns `array`
+
+**Parameters:**
+
+- `$action`: `string`
+- `$message`: `array`
+
+#### [`wireKey`](../../../src/Protocol/Payload.php#L65-L68)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$key`: `FediE2EE\PKD\Crypto\PublicKey`
+
+#### [`signatureInput`](../../../src/Protocol/Payload.php#L76-L84)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$json`: `string`
+
+**Throws:** `JsonException`, `BundleException`
+
+#### [`decrypt`](../../../src/Protocol/Payload.php#L86-L92)
 
 Returns `FediE2EE\PKD\Crypto\Protocol\ProtocolMessageInterface`
 
@@ -457,19 +497,19 @@ Returns `FediE2EE\PKD\Crypto\Protocol\ProtocolMessageInterface`
 
 - `$recentMerkleRoot`: `string`
 
-#### [`decode`](../../../src/Protocol/Payload.php#L35-L38)
+#### [`decode`](../../../src/Protocol/Payload.php#L98-L101)
 
 Returns `array`
 
 **Throws:** `JsonException`
 
-#### [`getMerkleTreePayload`](../../../src/Protocol/Payload.php#L43-L57)
+#### [`getMerkleTreePayload`](../../../src/Protocol/Payload.php#L109-L117)
 
 Returns `string`
 
-**Throws:** `JsonException`
+**Throws:** `BundleException`, `InputException`, `JsonException`, `ProtocolException`
 
-#### [`jsonDecode`](../../../src/Protocol/Payload.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -479,7 +519,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Protocol/Payload.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -489,7 +529,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Protocol/Payload.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -498,6 +538,200 @@ static · Returns `string`
 - `$data`: `mixed`
 
 **Throws:** `BaseJsonException`
+
+---
+
+## ReplayState
+
+**final class** `FediE2EE\PKDServer\Protocol\ReplayState`
+
+**File:** [`src/Protocol/ReplayState.php`](../../../src/Protocol/ReplayState.php)
+
+**Uses:** `FediE2EE\PKDServer\Traits\AuxDataIdTrait`
+
+### Properties
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `$tree` | `FediE2EE\PKD\Crypto\Merkle\IncrementalTree` | (readonly)  |
+
+### Methods
+
+#### [`__construct`](../../../src/Protocol/ReplayState.php#L59-L66)
+
+Returns `void`
+
+**Parameters:**
+
+- `$config`: `FediE2EE\PKDServer\ServerConfig`
+- `$directoryKey`: `FediE2EE\PKD\Crypto\PublicKey`
+- `$logUrl`: `string`
+- `$sourcePeerId`: `?int` = null
+
+#### [`actor`](../../../src/Protocol/ReplayState.php#L71-L74)
+
+Returns `?array`
+
+**Parameters:**
+
+- `$actor`: `string`
+
+#### [`append`](../../../src/Protocol/ReplayState.php#L99-L152)
+
+Returns `string`
+
+**Parameters:**
+
+- `$row`: `array`
+
+**Throws:** `BaseJsonException`, `BundleException`, `CryptoException`, `InputException`, `JsonException`, `MLDSAInternalException`, `NotImplementedException`, `ProtocolException`, `SodiumException`
+
+#### [`disclosure`](../../../src/Protocol/ReplayState.php#L233-L263)
+
+static · Returns `array`
+
+**Parameters:**
+
+- `$action`: `string`
+- `$committed`: `array`
+- `$plain`: `?array`
+- `$root`: `string`
+
+**Throws:** `ProtocolException`, `SodiumException`
+
+#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L16-L27)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$auxDataType`: `string`
+- `$data`: `string`
+
+#### `assertAllArrayKeysExist`
+
+static · Returns `void`
+
+This method throws an InputException if any of the expected keys are absent.
+
+It does not return anything.
+
+**Parameters:**
+
+- `$target`: `array`
+- `...$arrayKeys`: `string`
+
+**Throws:** `InputException`
+
+#### `allArrayKeysExist`
+
+static · Returns `bool`
+
+This method returns true if every expected array key is found in the target array.
+
+Otherwise, it returns false. This is useful for input validation.
+
+**Parameters:**
+
+- `$target`: `array`
+- `...$arrayKeys`: `string`
+
+#### `assertKeyIsAllowed`
+
+static · Returns `void`
+
+Throw an exception if someone attempts to misuse a more broadly acceptable {secret,public} key
+
+for the Public Key Directory protocol (which is more narrowly focused in what it accepts)
+
+**Parameters:**
+
+- `$key`: `FediE2EE\PKD\Crypto\SecretKey|FediE2EE\PKD\Crypto\PublicKey`
+- `$version`: `?FediE2EE\PKD\Crypto\Enums\ProtocolVersion` = null
+
+**Throws:** `CryptoException`
+
+#### `constantTimeSelect`
+
+Returns `string`
+
+This is a constant-time conditional select. It should be read like a ternary operation.
+
+$result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $left. $result = ClassWithTrait::constantTimeSelect(0, $left, $right); -> $result === $right.
+
+**Parameters:**
+
+- `$select`: `int`
+- `$left`: `string`
+- `$right`: `string`
+
+**Throws:** `CryptoException`
+
+#### `dos2unix`
+
+static · Returns `string`
+
+Normalize line-endings to UNIX-style (LF rather than CRLF).
+
+This is mostly used for PEM-encoded strings.
+
+**Parameters:**
+
+- `$in`: `string`
+
+#### `preAuthEncode`
+
+static · Returns `string`
+
+This is an implementation of PAE() from PASETO. It encodes an array of strings into a flat string consisting of:
+
+1. The number of pieces. 2. For each piece: 1. The length of the piece (in bytes). 2. The contents of the piece. This allows multipart messages to have an injective canonical representation before passing ot a hash function (or other cryptographic function).
+
+**Parameters:**
+
+- `$pieces`: `array`
+
+#### `sortByKey`
+
+static · Returns `void`
+
+This sorts the target array in-place, by its keys, including child arrays.
+
+Used for ensuring arrays are sorted before JSON encoding.
+
+**Parameters:**
+
+- `$arr`: `array`
+
+#### `LE64`
+
+static · Returns `string`
+
+Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
+
+**Parameters:**
+
+- `$n`: `int`
+
+#### `stringToByteArray`
+
+Returns `array`
+
+Get an array of bytes representing the input string.
+
+**Parameters:**
+
+- `$str`: `string`
+
+#### `stripNewlines`
+
+static · Returns `string`
+
+Strip all newlines (CR, LF) characters from a string.
+
+**Parameters:**
+
+- `$input`: `string`
 
 ---
 
@@ -518,7 +752,7 @@ static · Returns `string`
 
 ### Methods
 
-#### [`__construct`](../../../src/Protocol/RewrapConfig.php#L21-L24)
+#### [`__construct`](../../../src/Protocol/RewrapConfig.php#L25-L30)
 
 Returns `void`
 
@@ -527,7 +761,9 @@ Returns `void`
 - `$cs`: `string`
 - `$encapsKey`: `string`
 
-#### [`from`](../../../src/Protocol/RewrapConfig.php#L29-L40)
+**Throws:** `HPKEException`
+
+#### [`from`](../../../src/Protocol/RewrapConfig.php#L36-L47)
 
 static · Returns `self`
 
@@ -536,9 +772,9 @@ static · Returns `self`
 - `$cs`: `ParagonIE\HPKE\HPKE`
 - `$encapsKey`: `ParagonIE\HPKE\Interfaces\EncapsKeyInterface`
 
-**Throws:** `DependencyException`
+**Throws:** `DependencyException`, `HPKEException`
 
-#### [`fromJson`](../../../src/Protocol/RewrapConfig.php#L42-L55)
+#### [`fromJson`](../../../src/Protocol/RewrapConfig.php#L49-L62)
 
 static · Returns `self`
 
@@ -546,19 +782,19 @@ static · Returns `self`
 
 - `$json`: `string`
 
-#### [`jsonSerialize`](../../../src/Protocol/RewrapConfig.php#L61-L67)
+#### [`jsonSerialize`](../../../src/Protocol/RewrapConfig.php#L68-L74)
 
 Returns `array`
 
 **Attributes:** `#[Override]`
 
-#### [`getCipherSuite`](../../../src/Protocol/RewrapConfig.php#L72-L75)
+#### [`getCipherSuite`](../../../src/Protocol/RewrapConfig.php#L79-L86)
 
 Returns `ParagonIE\HPKE\HPKE`
 
 **Throws:** `HPKEException`
 
-#### [`getEncapsKey`](../../../src/Protocol/RewrapConfig.php#L82-L90)
+#### [`getEncapsKey`](../../../src/Protocol/RewrapConfig.php#L93-L101)
 
 Returns `ParagonIE\HPKE\Interfaces\EncapsKeyInterface`
 

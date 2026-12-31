@@ -84,7 +84,7 @@ Returns `string`
 
 **Throws:** `SodiumException`
 
-#### [`jsonDecode`](../../../src/RateLimit/Storage/Filesystem.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -94,7 +94,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/RateLimit/Storage/Filesystem.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -104,7 +104,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/RateLimit/Storage/Filesystem.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -114,7 +114,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/RateLimit/Storage/Filesystem.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -129,7 +129,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/RateLimit/Storage/Filesystem.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -142,7 +142,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/RateLimit/Storage/Filesystem.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -157,7 +157,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/RateLimit/Storage/Filesystem.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -173,7 +173,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/RateLimit/Storage/Filesystem.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -185,7 +185,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/RateLimit/Storage/Filesystem.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -197,7 +197,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/RateLimit/Storage/Filesystem.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -209,7 +209,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/RateLimit/Storage/Filesystem.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -219,7 +219,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/RateLimit/Storage/Filesystem.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -229,7 +229,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/RateLimit/Storage/Filesystem.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -304,7 +304,7 @@ Returns `bool`
 
 **Throws:** `SodiumException`
 
-#### [`jsonDecode`](../../../src/RateLimit/Storage/Redis.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -314,7 +314,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/RateLimit/Storage/Redis.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -324,7 +324,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/RateLimit/Storage/Redis.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -334,7 +334,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/RateLimit/Storage/Redis.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -349,7 +349,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/RateLimit/Storage/Redis.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -362,7 +362,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/RateLimit/Storage/Redis.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -377,7 +377,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/RateLimit/Storage/Redis.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -393,7 +393,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/RateLimit/Storage/Redis.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -405,7 +405,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/RateLimit/Storage/Redis.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -417,7 +417,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/RateLimit/Storage/Redis.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -429,7 +429,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/RateLimit/Storage/Redis.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -439,7 +439,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/RateLimit/Storage/Redis.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -449,7 +449,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/RateLimit/Storage/Redis.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 

@@ -142,7 +142,7 @@ Returns `?DateTimeImmutable`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`getIntervalFromFailureCount`](../../../src/RateLimit/DefaultRateLimiting.php#L249-L263)
+#### [`getIntervalFromFailureCount`](../../../src/RateLimit/DefaultRateLimiting.php#L249-L259)
 
 Returns `DateInterval`
 
@@ -152,7 +152,7 @@ Returns `DateInterval`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`recordPenalty`](../../../src/RateLimit/DefaultRateLimiting.php#L269-L278)
+#### [`recordPenalty`](../../../src/RateLimit/DefaultRateLimiting.php#L265-L274)
 
 Returns `void`
 
@@ -165,7 +165,7 @@ Returns `void`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`increaseFailures`](../../../src/RateLimit/DefaultRateLimiting.php#L283-L297)
+#### [`increaseFailures`](../../../src/RateLimit/DefaultRateLimiting.php#L279-L293)
 
 Returns `FediE2EE\PKDServer\RateLimit\RateLimitData`
 
@@ -175,7 +175,7 @@ Returns `FediE2EE\PKDServer\RateLimit\RateLimitData`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`getRequestIPSubnet`](../../../src/RateLimit/DefaultRateLimiting.php#L28-L42)
+#### [`getRequestIPSubnet`](../../../src/Traits/NetworkTrait.php#L28-L42)
 
 Returns `string`
 
@@ -188,7 +188,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`extractIPFromRequest`](../../../src/RateLimit/DefaultRateLimiting.php#L47-L71)
+#### [`extractIPFromRequest`](../../../src/Traits/NetworkTrait.php#L47-L71)
 
 Returns `string`
 
@@ -197,7 +197,7 @@ Returns `string`
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 - `$trustedProxies`: `array` = []
 
-#### [`ipv4Mask`](../../../src/RateLimit/DefaultRateLimiting.php#L76-L102)
+#### [`ipv4Mask`](../../../src/Traits/NetworkTrait.php#L76-L102)
 
 Returns `string`
 
@@ -208,7 +208,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`ipv6Mask`](../../../src/RateLimit/DefaultRateLimiting.php#L107-L133)
+#### [`ipv6Mask`](../../../src/Traits/NetworkTrait.php#L107-L133)
 
 Returns `string`
 
@@ -219,7 +219,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`stringToByteArray`](../../../src/RateLimit/DefaultRateLimiting.php#L138-L145)
+#### [`stringToByteArray`](../../../src/Traits/NetworkTrait.php#L138-L141)
 
 static · Returns `array`
 
@@ -227,7 +227,7 @@ static · Returns `array`
 
 - `$str`: `string`
 
-#### [`byteArrayToString`](../../../src/RateLimit/DefaultRateLimiting.php#L150-L153)
+#### [`byteArrayToString`](../../../src/Traits/NetworkTrait.php#L146-L149)
 
 static · Returns `string`
 
@@ -235,7 +235,7 @@ static · Returns `string`
 
 - `$array`: `array`
 
-#### [`getRequestActor`](../../../src/RateLimit/DefaultRateLimiting.php#L155-L173)
+#### [`getRequestActor`](../../../src/Traits/NetworkTrait.php#L151-L172)
 
 Returns `?string`
 
@@ -243,7 +243,7 @@ Returns `?string`
 
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 
-#### [`getRequestDomain`](../../../src/RateLimit/DefaultRateLimiting.php#L175-L183)
+#### [`getRequestDomain`](../../../src/Traits/NetworkTrait.php#L174-L182)
 
 Returns `?string`
 
@@ -337,7 +337,7 @@ Returns `self`
 
 - `$lastFailTime`: `DateTimeImmutable`
 
-#### [`jsonDecode`](../../../src/RateLimit/RateLimitData.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -347,7 +347,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/RateLimit/RateLimitData.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -357,7 +357,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/RateLimit/RateLimitData.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -367,7 +367,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/RateLimit/RateLimitData.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -382,7 +382,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/RateLimit/RateLimitData.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -395,7 +395,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/RateLimit/RateLimitData.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -410,7 +410,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/RateLimit/RateLimitData.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -426,7 +426,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/RateLimit/RateLimitData.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -438,7 +438,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/RateLimit/RateLimitData.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -450,7 +450,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/RateLimit/RateLimitData.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -462,7 +462,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/RateLimit/RateLimitData.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -472,7 +472,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/RateLimit/RateLimitData.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -482,7 +482,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/RateLimit/RateLimitData.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 

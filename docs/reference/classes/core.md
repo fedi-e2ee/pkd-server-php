@@ -143,7 +143,7 @@ Returns `bool`
 
 **Throws:** `InvalidArgumentException`
 
-#### [`deleteMultiple`](../../../src/AppCache.php#L179-L192)
+#### [`deleteMultiple`](../../../src/AppCache.php#L179-L194)
 
 Returns `bool`
 
@@ -153,7 +153,7 @@ Returns `bool`
 
 - `$keys`: `iterable`
 
-#### [`has`](../../../src/AppCache.php#L195-L201)
+#### [`has`](../../../src/AppCache.php#L197-L203)
 
 Returns `bool`
 
@@ -163,7 +163,7 @@ Returns `bool`
 
 - `$key`: `string`
 
-#### [`processTTL`](../../../src/AppCache.php#L209-L222)
+#### [`processTTL`](../../../src/AppCache.php#L211-L224)
 
 Returns `int`
 
@@ -173,7 +173,7 @@ Collapse multiple types into a number of seconds for Redis.
 
 - `$ttl`: `DateInterval|int|null`
 
-#### [`jsonDecode`](../../../src/AppCache.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -183,7 +183,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/AppCache.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -193,7 +193,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/AppCache.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -249,7 +249,7 @@ This class defines the process for which records are updated in the Public Key D
 
 ### Methods
 
-#### [`__construct`](../../../src/Protocol.php#L59-L66)
+#### [`__construct`](../../../src/Protocol.php#L62-L69)
 
 Returns `void`
 
@@ -259,7 +259,7 @@ Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`process`](../../../src/Protocol.php#L89-L131)
+#### [`process`](../../../src/Protocol.php#L92-L131)
 
 Returns `array`
 
@@ -268,9 +268,9 @@ Returns `array`
 - `$enqueued`: `FediE2EE\PKDServer\ActivityPub\ActivityStream`
 - `$isActivityPub`: `bool` = true
 
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ParserException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ParserException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`webfinger`](../../../src/Protocol.php#L312-L318)
+#### [`webfinger`](../../../src/Protocol.php#L300-L306)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -280,7 +280,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `DependencyException`, `SodiumException`, `CertaintyException`
 
-#### [`setWebFinger`](../../../src/Protocol.php#L326-L330)
+#### [`setWebFinger`](../../../src/Protocol.php#L314-L318)
 
 Returns `self`
 
@@ -290,7 +290,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`addKey`](../../../src/Protocol.php#L369-L378)
+#### [`addKey`](../../../src/Protocol.php#L359-L365)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -301,7 +301,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKey`](../../../src/Protocol.php#L395-L404)
+#### [`revokeKey`](../../../src/Protocol.php#L384-L390)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -310,9 +310,9 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 - `$body`: `string`
 - `$outerActor`: `string`
 
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKeyThirdParty`](../../../src/Protocol.php#L421-L436)
+#### [`revokeKeyThirdParty`](../../../src/Protocol.php#L409-L425)
 
 Returns `bool`
 
@@ -320,9 +320,20 @@ Returns `bool`
 
 - `$body`: `string`
 
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`moveIdentity`](../../../src/Protocol.php#L453-L462)
+#### [`moveIdentity`](../../../src/Protocol.php#L444-L450)
+
+Returns `bool`
+
+**Parameters:**
+
+- `$body`: `string`
+- `$outerActor`: `string`
+
+**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+
+#### [`burnDown`](../../../src/Protocol.php#L491-L502)
 
 Returns `bool`
 
@@ -333,7 +344,7 @@ Returns `bool`
 
 **Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`burnDown`](../../../src/Protocol.php#L489-L503)
+#### [`fireproof`](../../../src/Protocol.php#L521-L527)
 
 Returns `bool`
 
@@ -342,20 +353,9 @@ Returns `bool`
 - `$body`: `string`
 - `$outerActor`: `string`
 
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`fireproof`](../../../src/Protocol.php#L520-L529)
-
-Returns `bool`
-
-**Parameters:**
-
-- `$body`: `string`
-- `$outerActor`: `string`
-
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
-
-#### [`undoFireproof`](../../../src/Protocol.php#L546-L555)
+#### [`undoFireproof`](../../../src/Protocol.php#L546-L552)
 
 Returns `bool`
 
@@ -364,20 +364,9 @@ Returns `bool`
 - `$body`: `string`
 - `$outerActor`: `string`
 
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`addAuxData`](../../../src/Protocol.php#L572-L581)
-
-Returns `bool`
-
-**Parameters:**
-
-- `$body`: `string`
-- `$outerActor`: `string`
-
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
-
-#### [`revokeAuxData`](../../../src/Protocol.php#L598-L607)
+#### [`addAuxData`](../../../src/Protocol.php#L571-L577)
 
 Returns `bool`
 
@@ -386,9 +375,20 @@ Returns `bool`
 - `$body`: `string`
 - `$outerActor`: `string`
 
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`checkpoint`](../../../src/Protocol.php#L624-L638)
+#### [`revokeAuxData`](../../../src/Protocol.php#L596-L602)
+
+Returns `bool`
+
+**Parameters:**
+
+- `$body`: `string`
+- `$outerActor`: `string`
+
+**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `HPKEException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+
+#### [`checkpoint`](../../../src/Protocol.php#L621-L632)
 
 Returns `bool`
 
@@ -396,9 +396,9 @@ Returns `bool`
 
 - `$body`: `string`
 
-**Throws:** `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `InputException`, `JsonException`, `NetworkException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`appCache`](../../../src/Protocol.php#L46-L49)
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -409,7 +409,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Protocol.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -419,7 +419,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Protocol.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -427,13 +427,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Protocol.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`parseUrlHost`](../../../src/Protocol.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -441,7 +441,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Protocol.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -451,7 +451,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Protocol.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -461,7 +461,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Protocol.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -469,7 +469,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Protocol.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -479,7 +479,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Protocol.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -489,7 +489,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Protocol.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -500,7 +500,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Protocol.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -509,7 +509,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Protocol.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -519,7 +519,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Protocol.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -529,7 +529,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Protocol.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -551,7 +551,7 @@ Abstracts an HTTP Redirect
 
 ### Methods
 
-#### [`__construct`](../../../src/Redirect.php#L17-L21)
+#### [`__construct`](../../../src/Redirect.php#L19-L23)
 
 Returns `void`
 
@@ -561,7 +561,7 @@ Returns `void`
 - `$message`: `string` = ''
 - `$status`: `int` = 301
 
-#### [`respond`](../../../src/Redirect.php#L23-L34)
+#### [`respond`](../../../src/Redirect.php#L25-L36)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -575,93 +575,104 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 ### Methods
 
-#### [`__construct`](../../../src/ServerConfig.php#L42)
+#### [`__construct`](../../../src/ServerConfig.php#L44-L47)
 
 Returns `void`
 
 **Parameters:**
 
 - `$params`: `FediE2EE\PKDServer\Meta\Params`
+- `$clock`: `?Closure` = null
 
-#### [`getCaCertFetch`](../../../src/ServerConfig.php#L47-L53)
+#### [`now`](../../../src/ServerConfig.php#L49-L52)
+
+Returns `int`
+
+#### [`getCaCertFetch`](../../../src/ServerConfig.php#L57-L63)
 
 Returns `ParagonIE\Certainty\Fetch`
 
 **Throws:** `DependencyException`
 
-#### [`getAuxDataTypeAllowList`](../../../src/ServerConfig.php#L59-L62)
+#### [`getAuxDataTypeAllowList`](../../../src/ServerConfig.php#L69-L72)
 
 **API** · Returns `array`
 
-#### [`getAuxDataRegistry`](../../../src/ServerConfig.php#L64-L70)
+#### [`getAuxDataRegistry`](../../../src/ServerConfig.php#L74-L80)
 
 Returns `FediE2EE\PKD\Extensions\Registry`
 
-#### [`getGuzzle`](../../../src/ServerConfig.php#L77-L82)
+#### [`withHttpClient`](../../../src/ServerConfig.php#L82-L86)
+
+Returns `static`
+
+**Parameters:**
+
+- `$client`: `GuzzleHttp\Client`
+
+#### [`getGuzzle`](../../../src/ServerConfig.php#L88-L93)
 
 Returns `GuzzleHttp\Client`
 
-**Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
-
-#### [`getCipherSweet`](../../../src/ServerConfig.php#L87-L93)
+#### [`getCipherSweet`](../../../src/ServerConfig.php#L98-L104)
 
 Returns `ParagonIE\CipherSweet\CipherSweet`
 
 **Throws:** `DependencyException`
 
-#### [`getDb`](../../../src/ServerConfig.php#L99-L105)
+#### [`getDb`](../../../src/ServerConfig.php#L110-L116)
 
 **API** · Returns `ParagonIE\EasyDB\EasyDB`
 
 **Throws:** `DependencyException`
 
-#### [`getHPKE`](../../../src/ServerConfig.php#L111-L117)
+#### [`getHPKE`](../../../src/ServerConfig.php#L122-L128)
 
 **API** · Returns `FediE2EE\PKDServer\Dependency\HPKE`
 
 **Throws:** `DependencyException`
 
-#### [`getLogger`](../../../src/ServerConfig.php#L119-L125)
+#### [`getLogger`](../../../src/ServerConfig.php#L130-L136)
 
 Returns `Monolog\Logger`
 
-#### [`getParams`](../../../src/ServerConfig.php#L127-L130)
+#### [`getParams`](../../../src/ServerConfig.php#L138-L141)
 
 Returns `FediE2EE\PKDServer\Meta\Params`
 
-#### [`getSigningKeys`](../../../src/ServerConfig.php#L136-L142)
+#### [`getSigningKeys`](../../../src/ServerConfig.php#L147-L153)
 
 **API** · Returns `FediE2EE\PKDServer\Dependency\SigningKeys`
 
 **Throws:** `DependencyException`
 
-#### [`getRateLimit`](../../../src/ServerConfig.php#L148-L154)
+#### [`getRateLimit`](../../../src/ServerConfig.php#L159-L165)
 
 **API** · Returns `FediE2EE\PKDServer\Interfaces\RateLimitInterface`
 
 **Throws:** `DependencyException`
 
-#### [`getRouter`](../../../src/ServerConfig.php#L160-L166)
+#### [`getRouter`](../../../src/ServerConfig.php#L171-L177)
 
 **API** · Returns `League\Route\Router`
 
 **Throws:** `DependencyException`
 
-#### [`getTwig`](../../../src/ServerConfig.php#L172-L178)
+#### [`getTwig`](../../../src/ServerConfig.php#L183-L189)
 
 **API** · Returns `Twig\Environment`
 
 **Throws:** `DependencyException`
 
-#### [`getRedis`](../../../src/ServerConfig.php#L180-L183)
+#### [`getRedis`](../../../src/ServerConfig.php#L191-L194)
 
 Returns `?Predis\Client`
 
-#### [`hasRedis`](../../../src/ServerConfig.php#L185-L188)
+#### [`hasRedis`](../../../src/ServerConfig.php#L196-L199)
 
 Returns `bool`
 
-#### [`withAuxDataTypeAllowList`](../../../src/ServerConfig.php#L194-L198)
+#### [`withAuxDataTypeAllowList`](../../../src/ServerConfig.php#L205-L209)
 
 Returns `static`
 
@@ -669,7 +680,7 @@ Returns `static`
 
 - `$allowList`: `array` = []
 
-#### [`withAuxDataRegistry`](../../../src/ServerConfig.php#L200-L204)
+#### [`withAuxDataRegistry`](../../../src/ServerConfig.php#L211-L215)
 
 Returns `static`
 
@@ -677,7 +688,7 @@ Returns `static`
 
 - `$registry`: `FediE2EE\PKD\Extensions\Registry`
 
-#### [`withCACertFetch`](../../../src/ServerConfig.php#L206-L210)
+#### [`withCACertFetch`](../../../src/ServerConfig.php#L217-L221)
 
 Returns `static`
 
@@ -685,7 +696,7 @@ Returns `static`
 
 - `$fetch`: `ParagonIE\Certainty\Fetch`
 
-#### [`withCipherSweet`](../../../src/ServerConfig.php#L212-L216)
+#### [`withCipherSweet`](../../../src/ServerConfig.php#L223-L227)
 
 Returns `static`
 
@@ -693,7 +704,7 @@ Returns `static`
 
 - `$ciphersweet`: `ParagonIE\CipherSweet\CipherSweet`
 
-#### [`withDatabase`](../../../src/ServerConfig.php#L218-L222)
+#### [`withDatabase`](../../../src/ServerConfig.php#L229-L233)
 
 Returns `static`
 
@@ -701,7 +712,7 @@ Returns `static`
 
 - `$db`: `ParagonIE\EasyDB\EasyDB`
 
-#### [`withHPKE`](../../../src/ServerConfig.php#L224-L228)
+#### [`withHPKE`](../../../src/ServerConfig.php#L235-L239)
 
 Returns `static`
 
@@ -709,7 +720,7 @@ Returns `static`
 
 - `$hpke`: `FediE2EE\PKDServer\Dependency\HPKE`
 
-#### [`withLogger`](../../../src/ServerConfig.php#L230-L234)
+#### [`withLogger`](../../../src/ServerConfig.php#L241-L245)
 
 Returns `static`
 
@@ -717,7 +728,7 @@ Returns `static`
 
 - `$logger`: `Monolog\Logger`
 
-#### [`withOptionalRedisClient`](../../../src/ServerConfig.php#L236-L248)
+#### [`withOptionalRedisClient`](../../../src/ServerConfig.php#L247-L259)
 
 Returns `static`
 
@@ -725,7 +736,7 @@ Returns `static`
 
 - `$redis`: `?Predis\Client` = null
 
-#### [`withRateLimit`](../../../src/ServerConfig.php#L250-L254)
+#### [`withRateLimit`](../../../src/ServerConfig.php#L261-L265)
 
 Returns `static`
 
@@ -733,7 +744,7 @@ Returns `static`
 
 - `$rateLimit`: `FediE2EE\PKDServer\Interfaces\RateLimitInterface`
 
-#### [`withRouter`](../../../src/ServerConfig.php#L256-L260)
+#### [`withRouter`](../../../src/ServerConfig.php#L267-L271)
 
 Returns `static`
 
@@ -741,7 +752,7 @@ Returns `static`
 
 - `$router`: `League\Route\Router`
 
-#### [`withSigningKeys`](../../../src/ServerConfig.php#L262-L266)
+#### [`withSigningKeys`](../../../src/ServerConfig.php#L273-L277)
 
 Returns `static`
 
@@ -749,7 +760,7 @@ Returns `static`
 
 - `$signingKeys`: `FediE2EE\PKDServer\Dependency\SigningKeys`
 
-#### [`withTwig`](../../../src/ServerConfig.php#L268-L272)
+#### [`withTwig`](../../../src/ServerConfig.php#L279-L283)
 
 Returns `static`
 
@@ -777,7 +788,7 @@ Returns `static`
 
 ### Methods
 
-#### [`__construct`](../../../src/Table.php#L32-L37)
+#### [`__construct`](../../../src/Table.php#L35-L40)
 
 Returns `void`
 
@@ -787,15 +798,15 @@ Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`getCipher`](../../../src/Table.php#L39)
+#### [`getCipher`](../../../src/Table.php#L42)
 
 abstract · Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
-#### [`clearCache`](../../../src/Table.php#L46-L49)
+#### [`clearCache`](../../../src/Table.php#L49-L52)
 
 Returns `void`
 
-#### [`convertKey`](../../../src/Table.php#L51-L54)
+#### [`convertKey`](../../../src/Table.php#L54-L57)
 
 Returns `ParagonIE\CipherSweet\Backend\Key\SymmetricKey`
 
@@ -803,7 +814,7 @@ Returns `ParagonIE\CipherSweet\Backend\Key\SymmetricKey`
 
 - `$inputKey`: `FediE2EE\PKD\Crypto\SymmetricKey`
 
-#### [`assertRecentMerkleRoot`](../../../src/Table.php#L61-L74)
+#### [`assertRecentMerkleRoot`](../../../src/Table.php#L62-L70)
 
 Returns `void`
 
@@ -811,9 +822,9 @@ Returns `void`
 
 - `$recentMerkle`: `string`
 
-**Throws:** `DependencyException`, `ProtocolException`, `SodiumException`
+**Throws:** `ProtocolException`
 
-#### [`isMerkleRootRecent`](../../../src/Table.php#L82-L138)
+#### [`isMerkleRootRecent`](../../../src/Table.php#L75-L99)
 
 **API** · Returns `bool`
 
@@ -822,9 +833,7 @@ Returns `void`
 - `$merkleRoot`: `string`
 - `$isHighVolume`: `bool` = false
 
-**Throws:** `DependencyException`, `SodiumException`
-
-#### [`appCache`](../../../src/Table.php#L46-L49)
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -835,7 +844,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Table.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -845,7 +854,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Table.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -853,13 +862,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Table.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Table.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -869,7 +878,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Table.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -879,7 +888,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Table.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -887,7 +896,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Table.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -897,7 +906,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Table.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -907,7 +916,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Table.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -915,7 +924,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Table.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -925,7 +934,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Table.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -935,7 +944,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Table.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -946,7 +955,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Table.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -955,7 +964,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Table.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -965,7 +974,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Table.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -975,7 +984,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Table.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -1013,7 +1022,15 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`
 
-#### [`hasTable`](../../../src/TableCache.php#L43-L46)
+#### [`findTable`](../../../src/TableCache.php#L43-L46)
+
+Returns `?FediE2EE\PKDServer\Table`
+
+**Parameters:**
+
+- `$tableName`: `string`
+
+#### [`hasTable`](../../../src/TableCache.php#L48-L51)
 
 Returns `bool`
 
@@ -1021,7 +1038,7 @@ Returns `bool`
 
 - `$tableName`: `string`
 
-#### [`storeTable`](../../../src/TableCache.php#L48-L52)
+#### [`storeTable`](../../../src/TableCache.php#L53-L57)
 
 Returns `static`
 

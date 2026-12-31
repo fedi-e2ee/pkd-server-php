@@ -65,17 +65,17 @@ Instantiate a new object without a primary key
 
 Returns `array`
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/Actor.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/Actor.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/Actor.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -86,7 +86,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/Actor.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -96,11 +96,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/Actor.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/Actor.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -114,7 +114,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/Actor.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -124,7 +124,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/Actor.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -134,7 +134,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/Actor.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -185,17 +185,17 @@ Returns `void`
 - `$keyID`: `?string` = null
 - `$primaryKey`: `?int` = null
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/ActorKey.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/ActorKey.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/ActorKey.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -206,7 +206,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/ActorKey.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -216,11 +216,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/ActorKey.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/ActorKey.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -234,7 +234,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/ActorKey.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -244,7 +244,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/ActorKey.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -254,7 +254,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/ActorKey.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -309,17 +309,17 @@ Returns `void`
 
 **API** · Returns `FediE2EE\PKDServer\Tables\Records\Actor`
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/AuxDatum.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/AuxDatum.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/AuxDatum.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -330,7 +330,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/AuxDatum.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -340,11 +340,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/AuxDatum.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/AuxDatum.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -358,7 +358,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/AuxDatum.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -368,7 +368,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/AuxDatum.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -378,7 +378,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/AuxDatum.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -398,7 +398,7 @@ static · Returns `string`
 
 Abstraction for a row in the MerkleState table
 
-**Uses:** `FediE2EE\PKDServer\Traits\TableRecordTrait`, `FediE2EE\PKD\Crypto\UtilTrait`
+**Uses:** `FediE2EE\PKDServer\Traits\TableRecordTrait`
 
 ### Properties
 
@@ -416,7 +416,7 @@ Abstraction for a row in the MerkleState table
 
 ### Methods
 
-#### [`__construct`](../../../src/Tables/Records/MerkleLeaf.php#L28-L39)
+#### [`__construct`](../../../src/Tables/Records/MerkleLeaf.php#L43-L54)
 
 Returns `void`
 
@@ -431,31 +431,31 @@ Returns `void`
 - `$wrappedKeys`: `?string` = null
 - `$primaryKey`: `?int` = null
 
-#### [`from`](../../../src/Tables/Records/MerkleLeaf.php#L45-L62)
+#### [`from`](../../../src/Tables/Records/MerkleLeaf.php#L66-L84)
 
 static · Returns `self`
 
 **Parameters:**
 
 - `$contents`: `string`
-- `$sk`: `FediE2EE\PKD\Crypto\SecretKey`
+- `$sk`: `FediE2EE\PKD\Crypto\SecretKey|FediE2EE\PKDServer\Dependency\SigningKeys`
 - `$rewrappedKeys`: `?string` = null
 
-**Throws:** `NotImplementedException`, `SodiumException`
+**Throws:** `BundleException`, `CryptoException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`fromPayload`](../../../src/Tables/Records/MerkleLeaf.php#L70-L80)
+#### [`fromPayload`](../../../src/Tables/Records/MerkleLeaf.php#L99-L109)
 
 static **API** · Returns `self`
 
 **Parameters:**
 
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
-- `$sk`: `FediE2EE\PKD\Crypto\SecretKey`
+- `$sk`: `FediE2EE\PKD\Crypto\SecretKey|FediE2EE\PKDServer\Dependency\SigningKeys`
 - `$rewrappedKeys`: `?string` = null
 
-**Throws:** `NotImplementedException`, `SodiumException`
+**Throws:** `BundleException`, `CryptoException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`, `JsonException`
 
-#### [`setPrimaryKey`](../../../src/Tables/Records/MerkleLeaf.php#L82-L86)
+#### [`setPrimaryKey`](../../../src/Tables/Records/MerkleLeaf.php#L111-L115)
 
 Returns `static`
 
@@ -463,35 +463,47 @@ Returns `static`
 
 - `$primary`: `?int`
 
-#### [`getContents`](../../../src/Tables/Records/MerkleLeaf.php#L91-L94)
+#### [`getContents`](../../../src/Tables/Records/MerkleLeaf.php#L120-L123)
 
 Returns `array`
 
-#### [`getInclusionProof`](../../../src/Tables/Records/MerkleLeaf.php#L99-L102)
+#### [`getInclusionProof`](../../../src/Tables/Records/MerkleLeaf.php#L128-L131)
 
 **API** · Returns `?FediE2EE\PKD\Crypto\Merkle\InclusionProof`
 
-#### [`getSignature`](../../../src/Tables/Records/MerkleLeaf.php#L104-L107)
+#### [`getSignature`](../../../src/Tables/Records/MerkleLeaf.php#L133-L136)
 
 Returns `string`
 
-#### [`serializeForMerkle`](../../../src/Tables/Records/MerkleLeaf.php#L112-L119)
+#### [`proofFields`](../../../src/Tables/Records/MerkleLeaf.php#L143-L154)
+
+static · Returns `array`
+
+**Parameters:**
+
+- `$entry`: `string`
+- `$recordRoot`: `string`
+- `$tree`: `FediE2EE\PKD\Crypto\Merkle\IncrementalTree`
+
+**Throws:** `CryptoException`, `SodiumException`
+
+#### [`serializeForMerkle`](../../../src/Tables/Records/MerkleLeaf.php#L160-L167)
 
 Returns `string`
 
-**Throws:** `SodiumException`
+**Throws:** `CryptoException`, `SodiumException`
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/MerkleLeaf.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/MerkleLeaf.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/MerkleLeaf.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -502,7 +514,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/MerkleLeaf.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -512,11 +524,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/MerkleLeaf.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/MerkleLeaf.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -530,7 +542,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/MerkleLeaf.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -540,7 +552,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/MerkleLeaf.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -550,7 +562,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/MerkleLeaf.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -559,131 +571,6 @@ static · Returns `string`
 - `$data`: `mixed`
 
 **Throws:** `BaseJsonException`
-
-#### [`assertAllArrayKeysExist`](../../../src/Tables/Records/MerkleLeaf.php#L31-L36)
-
-static · Returns `void`
-
-This method throws an InputException if any of the expected keys are absent.
-
-It does not return anything.
-
-**Parameters:**
-
-- `$target`: `array`
-- `...$arrayKeys`: `string`
-
-**Throws:** `InputException`
-
-#### [`allArrayKeysExist`](../../../src/Tables/Records/MerkleLeaf.php#L44-L51)
-
-static · Returns `bool`
-
-This method returns true if every expected array key is found in the target array.
-
-Otherwise, it returns false. This is useful for input validation.
-
-**Parameters:**
-
-- `$target`: `array`
-- `...$arrayKeys`: `string`
-
-#### [`assertKeyIsAllowed`](../../../src/Tables/Records/MerkleLeaf.php#L59-L70)
-
-static · Returns `void`
-
-Throw an exception if someone attempts to misuse a more broadly acceptable {secret,public} key
-
-for the Public Key Directory protocol (which is more narrowly focused in what it accepts)
-
-**Parameters:**
-
-- `$key`: `FediE2EE\PKD\Crypto\SecretKey|FediE2EE\PKD\Crypto\PublicKey`
-- `$version`: `?FediE2EE\PKD\Crypto\Enums\ProtocolVersion` = null
-
-**Throws:** `CryptoException`
-
-#### [`constantTimeSelect`](../../../src/Tables/Records/MerkleLeaf.php#L85-L102)
-
-Returns `string`
-
-This is a constant-time conditional select. It should be read like a ternary operation.
-
-$result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $left. $result = ClassWithTrait::constantTimeSelect(0, $left, $right); -> $result === $right.
-
-**Parameters:**
-
-- `$select`: `int`
-- `$left`: `string`
-- `$right`: `string`
-
-**Throws:** `CryptoException`
-
-#### [`dos2unix`](../../../src/Tables/Records/MerkleLeaf.php#L112-L115)
-
-static · Returns `string`
-
-Normalize line-endings to UNIX-style (LF rather than CRLF).
-
-This is mostly used for PEM-encoded strings.
-
-**Parameters:**
-
-- `$in`: `string`
-
-#### [`preAuthEncode`](../../../src/Tables/Records/MerkleLeaf.php#L133-L146)
-
-static · Returns `string`
-
-This is an implementation of PAE() from PASETO. It encodes an array of strings into a flat string consisting of:
-
-1. The number of pieces. 2. For each piece: 1. The length of the piece (in bytes). 2. The contents of the piece. This allows multipart messages to have an injective canonical representation before passing ot a hash function (or other cryptographic function).
-
-**Parameters:**
-
-- `$pieces`: `array`
-
-#### [`sortByKey`](../../../src/Tables/Records/MerkleLeaf.php#L153-L161)
-
-static · Returns `void`
-
-This sorts the target array in-place, by its keys, including child arrays.
-
-Used for ensuring arrays are sorted before JSON encoding.
-
-**Parameters:**
-
-- `$arr`: `array`
-
-#### [`LE64`](../../../src/Tables/Records/MerkleLeaf.php#L168-L171)
-
-static · Returns `string`
-
-Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
-
-**Parameters:**
-
-- `$n`: `int`
-
-#### [`stringToByteArray`](../../../src/Tables/Records/MerkleLeaf.php#L176-L183)
-
-Returns `array`
-
-Get an array of bytes representing the input string.
-
-**Parameters:**
-
-- `$str`: `string`
-
-#### [`stripNewlines`](../../../src/Tables/Records/MerkleLeaf.php#L191-L225)
-
-static · Returns `string`
-
-Strip all newlines (CR, LF) characters from a string.
-
-**Parameters:**
-
-- `$input`: `string`
 
 ---
 
@@ -714,7 +601,7 @@ Strip all newlines (CR, LF) characters from a string.
 
 ### Methods
 
-#### [`__construct`](../../../src/Tables/Records/Peer.php#L26-L40)
+#### [`__construct`](../../../src/Tables/Records/Peer.php#L29-L43)
 
 Returns `void`
 
@@ -732,23 +619,27 @@ Returns `void`
 - `$wrapConfig`: `?FediE2EE\PKDServer\Protocol\RewrapConfig` = null
 - `$primaryKey`: `?int` = null
 
-#### [`toArray`](../../../src/Tables/Records/Peer.php#L48-L74)
+#### [`logUrl`](../../../src/Tables/Records/Peer.php#L45-L50)
+
+Returns `string`
+
+#### [`toArray`](../../../src/Tables/Records/Peer.php#L58-L84)
 
 Returns `array`
 
 **Throws:** `BaseJsonException`, `JsonException`
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/Peer.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/Peer.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/Peer.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -759,7 +650,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/Peer.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -769,11 +660,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/Peer.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/Peer.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -787,7 +678,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/Peer.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -797,7 +688,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/Peer.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -807,7 +698,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/Peer.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -817,7 +708,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Tables/Records/Peer.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -832,7 +723,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Tables/Records/Peer.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -845,7 +736,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Tables/Records/Peer.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -860,7 +751,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Tables/Records/Peer.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -876,7 +767,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Tables/Records/Peer.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -888,7 +779,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Tables/Records/Peer.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -900,7 +791,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Tables/Records/Peer.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -912,7 +803,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Tables/Records/Peer.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -922,7 +813,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Tables/Records/Peer.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -932,7 +823,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Tables/Records/Peer.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -979,17 +870,17 @@ Returns `void`
 
 Returns `array`
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/ReplicaActor.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/ReplicaActor.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/ReplicaActor.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -1000,7 +891,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/ReplicaActor.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -1010,11 +901,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/ReplicaActor.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/ReplicaActor.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -1028,7 +919,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/ReplicaActor.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -1038,7 +929,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/ReplicaActor.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -1048,7 +939,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/ReplicaActor.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -1058,7 +949,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Tables/Records/ReplicaActor.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -1073,7 +964,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Tables/Records/ReplicaActor.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -1086,7 +977,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Tables/Records/ReplicaActor.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -1101,7 +992,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Tables/Records/ReplicaActor.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -1117,7 +1008,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Tables/Records/ReplicaActor.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -1129,7 +1020,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Tables/Records/ReplicaActor.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -1141,7 +1032,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Tables/Records/ReplicaActor.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -1153,7 +1044,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Tables/Records/ReplicaActor.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -1163,7 +1054,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Tables/Records/ReplicaActor.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -1173,7 +1064,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Tables/Records/ReplicaActor.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -1224,17 +1115,17 @@ Returns `void`
 - `$revokeLeaf`: `?FediE2EE\PKDServer\Tables\Records\ReplicaLeaf` = null
 - `$primaryKey`: `?int` = null
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/ReplicaAuxDatum.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/ReplicaAuxDatum.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/ReplicaAuxDatum.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -1245,7 +1136,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/ReplicaAuxDatum.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -1255,11 +1146,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/ReplicaAuxDatum.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/ReplicaAuxDatum.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -1273,7 +1164,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/ReplicaAuxDatum.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -1283,7 +1174,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/ReplicaAuxDatum.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -1293,7 +1184,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/ReplicaAuxDatum.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -1303,7 +1194,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Tables/Records/ReplicaAuxDatum.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -1318,7 +1209,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Tables/Records/ReplicaAuxDatum.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -1331,7 +1222,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Tables/Records/ReplicaAuxDatum.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -1346,7 +1237,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Tables/Records/ReplicaAuxDatum.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -1362,7 +1253,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Tables/Records/ReplicaAuxDatum.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -1374,7 +1265,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Tables/Records/ReplicaAuxDatum.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -1386,7 +1277,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Tables/Records/ReplicaAuxDatum.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -1398,7 +1289,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Tables/Records/ReplicaAuxDatum.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -1408,7 +1299,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Tables/Records/ReplicaAuxDatum.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -1418,7 +1309,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Tables/Records/ReplicaAuxDatum.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -1456,7 +1347,7 @@ Strip all newlines (CR, LF) characters from a string.
 
 ### Methods
 
-#### [`__construct`](../../../src/Tables/Records/ReplicaLeaf.php#L20-L33)
+#### [`__construct`](../../../src/Tables/Records/ReplicaLeaf.php#L27-L40)
 
 Returns `void`
 
@@ -1473,29 +1364,29 @@ Returns `void`
 - `$replicated`: `string` = ''
 - `$primaryKey`: `?int` = null
 
-#### [`toArray`](../../../src/Tables/Records/ReplicaLeaf.php#L39-L63)
+#### [`toArray`](../../../src/Tables/Records/ReplicaLeaf.php#L46-L70)
 
 Returns `array`
 
 **Throws:** `JsonException`
 
-#### [`serializeForMerkle`](../../../src/Tables/Records/ReplicaLeaf.php#L69-L76)
+#### [`serializeForMerkle`](../../../src/Tables/Records/ReplicaLeaf.php#L78-L85)
 
 **API** · Returns `string`
 
-**Throws:** `SodiumException`
+**Throws:** `SodiumException`, `CryptoException`
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/ReplicaLeaf.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/ReplicaLeaf.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/ReplicaLeaf.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -1506,7 +1397,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/ReplicaLeaf.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -1516,11 +1407,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/ReplicaLeaf.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/ReplicaLeaf.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -1534,7 +1425,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/ReplicaLeaf.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -1544,7 +1435,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/ReplicaLeaf.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -1554,7 +1445,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/ReplicaLeaf.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -1564,7 +1455,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Tables/Records/ReplicaLeaf.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -1579,7 +1470,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Tables/Records/ReplicaLeaf.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -1592,7 +1483,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Tables/Records/ReplicaLeaf.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -1607,7 +1498,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Tables/Records/ReplicaLeaf.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -1623,7 +1514,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Tables/Records/ReplicaLeaf.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -1635,7 +1526,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Tables/Records/ReplicaLeaf.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -1647,7 +1538,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Tables/Records/ReplicaLeaf.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -1659,7 +1550,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Tables/Records/ReplicaLeaf.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -1669,7 +1560,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Tables/Records/ReplicaLeaf.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -1679,7 +1570,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Tables/Records/ReplicaLeaf.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -1730,17 +1621,17 @@ Returns `void`
 - `$keyID`: `?string` = null
 - `$primaryKey`: `?int` = null
 
-#### [`hasPrimaryKey`](../../../src/Tables/Records/ReplicaPublicKey.php#L36-L39)
+#### [`hasPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L36-L39)
 
 Returns `bool`
 
-#### [`getPrimaryKey`](../../../src/Tables/Records/ReplicaPublicKey.php#L45-L51)
+#### [`getPrimaryKey`](../../../src/Traits/TableRecordTrait.php#L45-L51)
 
 Returns `int`
 
 **Throws:** `TableException`
 
-#### [`attachSymmetricKey`](../../../src/Tables/Records/ReplicaPublicKey.php#L57-L67)
+#### [`attachSymmetricKey`](../../../src/Traits/TableRecordTrait.php#L57-L67)
 
 Returns `self`
 
@@ -1751,7 +1642,7 @@ Returns `self`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeyForProperty`](../../../src/Tables/Records/ReplicaPublicKey.php#L73-L82)
+#### [`getSymmetricKeyForProperty`](../../../src/Traits/TableRecordTrait.php#L73-L82)
 
 Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
@@ -1761,11 +1652,11 @@ Returns `FediE2EE\PKD\Crypto\SymmetricKey`
 
 **Throws:** `TableException`
 
-#### [`getSymmetricKeys`](../../../src/Tables/Records/ReplicaPublicKey.php#L87-L90)
+#### [`getSymmetricKeys`](../../../src/Traits/TableRecordTrait.php#L87-L90)
 
 Returns `array`
 
-#### [`getRfc9421PublicKeys`](../../../src/Tables/Records/ReplicaPublicKey.php#L106-L109)
+#### [`getRfc9421PublicKeys`](../../../src/Traits/TableRecordTrait.php#L106-L109)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -1779,7 +1670,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Tables/Records/ReplicaPublicKey.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -1789,7 +1680,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/Records/ReplicaPublicKey.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -1799,7 +1690,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/Records/ReplicaPublicKey.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -1809,7 +1700,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Tables/Records/ReplicaPublicKey.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -1824,7 +1715,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Tables/Records/ReplicaPublicKey.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -1837,7 +1728,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Tables/Records/ReplicaPublicKey.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -1852,7 +1743,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Tables/Records/ReplicaPublicKey.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -1868,7 +1759,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Tables/Records/ReplicaPublicKey.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -1880,7 +1771,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Tables/Records/ReplicaPublicKey.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -1892,7 +1783,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Tables/Records/ReplicaPublicKey.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -1904,7 +1795,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Tables/Records/ReplicaPublicKey.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -1914,7 +1805,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Tables/Records/ReplicaPublicKey.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -1924,7 +1815,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Tables/Records/ReplicaPublicKey.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
