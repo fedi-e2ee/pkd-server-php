@@ -599,7 +599,23 @@ static · Returns `array`
 
 **Throws:** `ProtocolException`, `SodiumException`
 
-#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L16-L27)
+#### [`normalizeAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L21-L39)
+
+static · Returns `?string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`wireAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L41-L44)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L72-L83)
 
 static · Returns `string`
 

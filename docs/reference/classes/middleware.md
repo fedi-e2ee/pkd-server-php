@@ -18,7 +18,7 @@ Namespace: `FediE2EE\PKDServer\Middleware`
 
 ### Methods
 
-#### [`__construct`](../../../src/Middleware/RateLimitMiddleware.php#L28-L33)
+#### [`__construct`](../../../src/Middleware/RateLimitMiddleware.php#L32-L37)
 
 Returns `void`
 
@@ -26,26 +26,20 @@ Returns `void`
 
 - `$config`: `?FediE2EE\PKDServer\ServerConfig` = null
 
-#### [`getConfig`](../../../src/Middleware/RateLimitMiddleware.php#L35-L41)
+#### [`getConfig`](../../../src/Middleware/RateLimitMiddleware.php#L39-L45)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
-#### [`process`](../../../src/Middleware/RateLimitMiddleware.php#L59-L104)
+#### [`process`](../../../src/Middleware/RateLimitMiddleware.php#L48-L86)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
 **Attributes:** `#[Override]`
 
-Pre-process the request BEFORE it reaches the request handler.
-
-If there is no rate-limiting implementation enabled, just handle the request. If there is rate-limiting enabled, this will either: 1. Throw a RateLimitException if you are being rate-limited. 2. Wrap request handling in a try/catch which increases rate-limiting penalties when an uncaught exception occurs. If a RateLimitException occurs, it will be handled by public/index.php and the request never actually reaches the RequestHandler.
-
 **Parameters:**
 
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 - `$handler`: `Psr\Http\Server\RequestHandlerInterface`
-
-**Throws:** `RateLimitException`
 
 ---
 

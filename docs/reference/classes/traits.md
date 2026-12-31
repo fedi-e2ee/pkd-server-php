@@ -34,7 +34,7 @@ Namespace: `FediE2EE\PKDServer\Traits`
 
 ### Methods
 
-#### [`getVerifiedStream`](../../../src/Traits/ActivityStreamsTrait.php#L41-L64)
+#### [`getVerifiedStream`](../../../src/Traits/ActivityStreamsTrait.php#L41-L68)
 
 Returns `FediE2EE\PKDServer\ActivityPub\ActivityStream`
 
@@ -217,7 +217,23 @@ static · Returns `string`
 
 ### Methods
 
-#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L16-L27)
+#### [`normalizeAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L21-L39)
+
+static · Returns `?string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`wireAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L41-L44)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L72-L83)
 
 static · Returns `string`
 
@@ -554,11 +570,11 @@ Returns `bool`
 
 **Throws:** `DependencyException`
 
-#### [`time`](../../../src/Traits/ReqTrait.php#L46-L49)
+#### [`time`](../../../src/Traits/ReqTrait.php#L50-L53)
 
 Returns `string`
 
-#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L60-L68)
+#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L64-L72)
 
 Returns `string`
 
@@ -568,7 +584,7 @@ Returns `string`
 
 **Throws:** `CacheException`, `CertaintyException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
 
-#### [`error`](../../../src/Traits/ReqTrait.php#L81-L96)
+#### [`error`](../../../src/Traits/ReqTrait.php#L85-L101)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -579,7 +595,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `BaseJsonException`, `CryptoException`, `DependencyException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`signResponse`](../../../src/Traits/ReqTrait.php#L110-L132)
+#### [`signResponse`](../../../src/Traits/ReqTrait.php#L139-L161)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -591,7 +607,7 @@ Implements an RFC 9421 HTTP Message Signature with Ed25519 or ML-DSA-44.
 
 **Throws:** `CryptoException`, `DependencyException`, `MLDSAInternalException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`json`](../../../src/Traits/ReqTrait.php#L148-L167)
+#### [`json`](../../../src/Traits/ReqTrait.php#L177-L196)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -605,7 +621,7 @@ Return a JSON response with HTTP Message Signature (from signResponse())
 
 **Throws:** `DependencyException`, `BaseJsonException`, `CryptoException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`twig`](../../../src/Traits/ReqTrait.php#L177-L194)
+#### [`twig`](../../../src/Traits/ReqTrait.php#L206-L223)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -829,7 +845,7 @@ static · Returns `string`
 
 ### Methods
 
-#### [`getRequestIPSubnet`](../../../src/Traits/NetworkTrait.php#L28-L42)
+#### [`getRequestIPSubnet`](../../../src/Traits/NetworkTrait.php#L27-L41)
 
 Returns `string`
 
@@ -842,7 +858,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`extractIPFromRequest`](../../../src/Traits/NetworkTrait.php#L47-L71)
+#### [`extractIPFromRequest`](../../../src/Traits/NetworkTrait.php#L46-L70)
 
 Returns `string`
 
@@ -851,7 +867,7 @@ Returns `string`
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 - `$trustedProxies`: `array` = []
 
-#### [`ipv4Mask`](../../../src/Traits/NetworkTrait.php#L76-L102)
+#### [`ipv4Mask`](../../../src/Traits/NetworkTrait.php#L75-L101)
 
 Returns `string`
 
@@ -862,7 +878,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`ipv6Mask`](../../../src/Traits/NetworkTrait.php#L107-L133)
+#### [`ipv6Mask`](../../../src/Traits/NetworkTrait.php#L106-L132)
 
 Returns `string`
 
@@ -873,7 +889,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`stringToByteArray`](../../../src/Traits/NetworkTrait.php#L138-L141)
+#### [`stringToByteArray`](../../../src/Traits/NetworkTrait.php#L137-L140)
 
 static · Returns `array`
 
@@ -881,7 +897,7 @@ static · Returns `array`
 
 - `$str`: `string`
 
-#### [`byteArrayToString`](../../../src/Traits/NetworkTrait.php#L146-L149)
+#### [`byteArrayToString`](../../../src/Traits/NetworkTrait.php#L145-L148)
 
 static · Returns `string`
 
@@ -889,7 +905,7 @@ static · Returns `string`
 
 - `$array`: `array`
 
-#### [`getRequestActor`](../../../src/Traits/NetworkTrait.php#L151-L172)
+#### [`getRequestActor`](../../../src/Traits/NetworkTrait.php#L150-L169)
 
 Returns `?string`
 
@@ -897,7 +913,7 @@ Returns `?string`
 
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 
-#### [`getRequestDomain`](../../../src/Traits/NetworkTrait.php#L174-L182)
+#### [`getRequestDomain`](../../../src/Traits/NetworkTrait.php#L171-L179)
 
 Returns `?string`
 
@@ -933,11 +949,11 @@ Request Handler trait
 
 ### Methods
 
-#### [`time`](../../../src/Traits/ReqTrait.php#L46-L49)
+#### [`time`](../../../src/Traits/ReqTrait.php#L50-L53)
 
 Returns `string`
 
-#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L60-L68)
+#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L64-L72)
 
 Returns `string`
 
@@ -947,7 +963,7 @@ Returns `string`
 
 **Throws:** `CacheException`, `CertaintyException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
 
-#### [`error`](../../../src/Traits/ReqTrait.php#L81-L96)
+#### [`error`](../../../src/Traits/ReqTrait.php#L85-L101)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -958,7 +974,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `BaseJsonException`, `CryptoException`, `DependencyException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`signResponse`](../../../src/Traits/ReqTrait.php#L110-L132)
+#### [`signResponse`](../../../src/Traits/ReqTrait.php#L139-L161)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -970,7 +986,7 @@ Implements an RFC 9421 HTTP Message Signature with Ed25519 or ML-DSA-44.
 
 **Throws:** `CryptoException`, `DependencyException`, `MLDSAInternalException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`json`](../../../src/Traits/ReqTrait.php#L148-L167)
+#### [`json`](../../../src/Traits/ReqTrait.php#L177-L196)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -984,7 +1000,7 @@ Return a JSON response with HTTP Message Signature (from signResponse())
 
 **Throws:** `DependencyException`, `BaseJsonException`, `CryptoException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`twig`](../../../src/Traits/ReqTrait.php#L177-L194)
+#### [`twig`](../../../src/Traits/ReqTrait.php#L206-L223)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -1176,11 +1192,11 @@ static · Returns `string`
 
 ### Methods
 
-#### [`time`](../../../src/Traits/ReqTrait.php#L46-L49)
+#### [`time`](../../../src/Traits/ReqTrait.php#L50-L53)
 
 Returns `string`
 
-#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L60-L68)
+#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L64-L72)
 
 Returns `string`
 
@@ -1190,7 +1206,7 @@ Returns `string`
 
 **Throws:** `CacheException`, `CertaintyException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
 
-#### [`error`](../../../src/Traits/ReqTrait.php#L81-L96)
+#### [`error`](../../../src/Traits/ReqTrait.php#L85-L101)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -1201,7 +1217,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `BaseJsonException`, `CryptoException`, `DependencyException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`signResponse`](../../../src/Traits/ReqTrait.php#L110-L132)
+#### [`signResponse`](../../../src/Traits/ReqTrait.php#L139-L161)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -1213,7 +1229,7 @@ Implements an RFC 9421 HTTP Message Signature with Ed25519 or ML-DSA-44.
 
 **Throws:** `CryptoException`, `DependencyException`, `MLDSAInternalException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`json`](../../../src/Traits/ReqTrait.php#L148-L167)
+#### [`json`](../../../src/Traits/ReqTrait.php#L177-L196)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -1227,7 +1243,7 @@ Return a JSON response with HTTP Message Signature (from signResponse())
 
 **Throws:** `DependencyException`, `BaseJsonException`, `CryptoException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`twig`](../../../src/Traits/ReqTrait.php#L177-L194)
+#### [`twig`](../../../src/Traits/ReqTrait.php#L206-L223)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -1413,7 +1429,7 @@ static · Returns `string`
 
 ### Methods
 
-#### [`verifyTOTP`](../../../src/Traits/TOTPTrait.php#L57-L72)
+#### [`verifyTOTP`](../../../src/Traits/TOTPTrait.php#L57-L73)
 
 static · Returns `?int`
 
@@ -1424,7 +1440,7 @@ static · Returns `?int`
 - `$windows`: `int` = 2
 - `$time`: `?int` = null
 
-#### [`generateTOTP`](../../../src/Traits/TOTPTrait.php#L102-L118)
+#### [`generateTOTP`](../../../src/Traits/TOTPTrait.php#L103-L119)
 
 static · Returns `string`
 
@@ -1433,7 +1449,7 @@ static · Returns `string`
 - `$secret`: `string`
 - `$time`: `?int` = null
 
-#### [`ord`](../../../src/Traits/TOTPTrait.php#L123-L127)
+#### [`ord`](../../../src/Traits/TOTPTrait.php#L124-L128)
 
 static · Returns `int`
 
@@ -1443,7 +1459,7 @@ Avoid cache-timing leaks in ord() by using unpack()
 
 - `$chr`: `string`
 
-#### [`throwIfTimeOutsideWindow`](../../../src/Traits/TOTPTrait.php#L181-L190)
+#### [`throwIfTimeOutsideWindow`](../../../src/Traits/TOTPTrait.php#L182-L191)
 
 Returns `void`
 

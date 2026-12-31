@@ -156,7 +156,7 @@ Returns `array`
 
 **Throws:** `DateMalformedStringException`
 
-#### [`getAuxDataById`](../../../src/Tables/AuxData.php#L136-L184)
+#### [`getAuxDataById`](../../../src/Tables/AuxData.php#L136-L188)
 
 **API** · Returns `array`
 
@@ -167,7 +167,7 @@ Returns `array`
 
 **Throws:** `CipherSweetException`, `CryptoOperationException`, `DateMalformedStringException`, `InvalidCiphertextException`, `JsonException`, `SodiumException`
 
-#### [`addAuxData`](../../../src/Tables/AuxData.php#L196-L204)
+#### [`addAuxData`](../../../src/Tables/AuxData.php#L200-L208)
 
 Returns `bool`
 
@@ -178,7 +178,7 @@ Returns `bool`
 
 **Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeAuxData`](../../../src/Tables/AuxData.php#L335-L343)
+#### [`revokeAuxData`](../../../src/Tables/AuxData.php#L336-L344)
 
 Returns `bool`
 
@@ -189,7 +189,23 @@ Returns `bool`
 
 **Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L16-L27)
+#### [`normalizeAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L21-L39)
+
+static · Returns `?string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`wireAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L41-L44)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L72-L83)
 
 static · Returns `string`
 
@@ -611,19 +627,19 @@ Returns `void`
 
 ### Methods
 
-#### [`getCipher`](../../../src/Tables/PublicKeys.php#L85-L99)
+#### [`getCipher`](../../../src/Tables/PublicKeys.php#L86-L100)
 
 Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
 **Attributes:** `#[Override]`
 
-#### [`generateKeyID`](../../../src/Tables/PublicKeys.php#L104-L107)
+#### [`generateKeyID`](../../../src/Tables/PublicKeys.php#L105-L108)
 
 Returns `string`
 
 **Throws:** `RandomException`
 
-#### [`lookup`](../../../src/Tables/PublicKeys.php#L136-L186)
+#### [`lookup`](../../../src/Tables/PublicKeys.php#L137-L187)
 
 Returns `array`
 
@@ -634,7 +650,7 @@ Returns `array`
 
 **Throws:** `BaseJsonException`, `CipherSweetException`, `CryptoOperationException`, `DateMalformedStringException`, `InvalidCiphertextException`, `SodiumException`
 
-#### [`getRecord`](../../../src/Tables/PublicKeys.php#L201-L234)
+#### [`getRecord`](../../../src/Tables/PublicKeys.php#L202-L235)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -644,7 +660,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `CacheException`, `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `DependencyException`, `InvalidCiphertextException`, `SodiumException`, `TableException`
 
-#### [`getPublicKeysFor`](../../../src/Tables/PublicKeys.php#L251-L318)
+#### [`getPublicKeysFor`](../../../src/Tables/PublicKeys.php#L252-L319)
 
 Returns `array`
 
@@ -655,11 +671,11 @@ Returns `array`
 
 **Throws:** `ArrayKeyException`, `BaseJsonException`, `BlindIndexNotFoundException`, `CacheException`, `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `DateMalformedStringException`, `DependencyException`, `InvalidCiphertextException`, `SodiumException`, `TableException`
 
-#### [`getNextPrimaryKey`](../../../src/Tables/PublicKeys.php#L320-L327)
+#### [`getNextPrimaryKey`](../../../src/Tables/PublicKeys.php#L321-L328)
 
 Returns `int`
 
-#### [`addKey`](../../../src/Tables/PublicKeys.php#L426-L434)
+#### [`addKey`](../../../src/Tables/PublicKeys.php#L427-L435)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -670,7 +686,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKey`](../../../src/Tables/PublicKeys.php#L452-L460)
+#### [`revokeKey`](../../../src/Tables/PublicKeys.php#L453-L461)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -681,7 +697,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L479-L487)
+#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L480-L488)
 
 Returns `bool`
 
@@ -691,7 +707,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `DuplicateRevocation`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L505-L513)
+#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L506-L514)
 
 Returns `bool`
 
@@ -702,7 +718,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`burnDown`](../../../src/Tables/PublicKeys.php#L893-L901)
+#### [`burnDown`](../../../src/Tables/PublicKeys.php#L894-L902)
 
 Returns `bool`
 
@@ -713,7 +729,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`fireproof`](../../../src/Tables/PublicKeys.php#L1009-L1017)
+#### [`fireproof`](../../../src/Tables/PublicKeys.php#L1010-L1018)
 
 Returns `bool`
 
@@ -724,7 +740,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1097-L1105)
+#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1098-L1106)
 
 Returns `bool`
 
@@ -735,7 +751,7 @@ Returns `bool`
 
 **Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1185-L1193)
+#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1186-L1194)
 
 Returns `bool`
 
@@ -775,7 +791,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`verifyTOTP`](../../../src/Traits/TOTPTrait.php#L57-L72)
+#### [`verifyTOTP`](../../../src/Traits/TOTPTrait.php#L57-L73)
 
 static · Returns `?int`
 
@@ -786,7 +802,7 @@ static · Returns `?int`
 - `$windows`: `int` = 2
 - `$time`: `?int` = null
 
-#### [`generateTOTP`](../../../src/Traits/TOTPTrait.php#L102-L118)
+#### [`generateTOTP`](../../../src/Traits/TOTPTrait.php#L103-L119)
 
 static · Returns `string`
 
@@ -795,7 +811,7 @@ static · Returns `string`
 - `$secret`: `string`
 - `$time`: `?int` = null
 
-#### [`ord`](../../../src/Traits/TOTPTrait.php#L123-L127)
+#### [`ord`](../../../src/Traits/TOTPTrait.php#L124-L128)
 
 static · Returns `int`
 
@@ -805,7 +821,7 @@ Avoid cache-timing leaks in ord() by using unpack()
 
 - `$chr`: `string`
 
-#### [`throwIfTimeOutsideWindow`](../../../src/Traits/TOTPTrait.php#L181-L190)
+#### [`throwIfTimeOutsideWindow`](../../../src/Traits/TOTPTrait.php#L182-L191)
 
 Returns `void`
 

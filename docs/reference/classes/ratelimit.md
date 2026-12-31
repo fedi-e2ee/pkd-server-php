@@ -21,7 +21,7 @@ Namespace: `FediE2EE\PKDServer\RateLimit`
 
 ### Methods
 
-#### [`__construct`](../../../src/RateLimit/DefaultRateLimiting.php#L39-L49)
+#### [`__construct`](../../../src/RateLimit/DefaultRateLimiting.php#L40-L50)
 
 Returns `void`
 
@@ -37,25 +37,25 @@ Returns `void`
 - `$shouldEnforceActor`: `bool` = true
 - `$maxTimeouts`: `array` = []
 
-#### [`getStorage`](../../../src/RateLimit/DefaultRateLimiting.php#L52-L55)
+#### [`getStorage`](../../../src/RateLimit/DefaultRateLimiting.php#L53-L56)
 
 Returns `FediE2EE\PKDServer\Interfaces\RateLimitStorageInterface`
 
 **Attributes:** `#[Override]`
 
-#### [`isEnabled`](../../../src/RateLimit/DefaultRateLimiting.php#L58-L61)
+#### [`isEnabled`](../../../src/RateLimit/DefaultRateLimiting.php#L59-L62)
 
 Returns `bool`
 
 **Attributes:** `#[Override]`
 
-#### [`getBaseDelay`](../../../src/RateLimit/DefaultRateLimiting.php#L64-L67)
+#### [`getBaseDelay`](../../../src/RateLimit/DefaultRateLimiting.php#L65-L68)
 
 Returns `int`
 
 **Attributes:** `#[Override]`
 
-#### [`withBaseDelay`](../../../src/RateLimit/DefaultRateLimiting.php#L69-L74)
+#### [`withBaseDelay`](../../../src/RateLimit/DefaultRateLimiting.php#L70-L75)
 
 Returns `static`
 
@@ -63,7 +63,7 @@ Returns `static`
 
 - `$baseDelay`: `int`
 
-#### [`withMaxTimeout`](../../../src/RateLimit/DefaultRateLimiting.php#L76-L87)
+#### [`withMaxTimeout`](../../../src/RateLimit/DefaultRateLimiting.php#L77-L88)
 
 Returns `static`
 
@@ -72,7 +72,7 @@ Returns `static`
 - `$key`: `string`
 - `$interval`: `?DateInterval` = null
 
-#### [`getRequestSubnet`](../../../src/RateLimit/DefaultRateLimiting.php#L90-L99)
+#### [`getRequestSubnet`](../../../src/RateLimit/DefaultRateLimiting.php#L91-L100)
 
 Returns `string`
 
@@ -82,7 +82,7 @@ Returns `string`
 
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 
-#### [`shouldEnforce`](../../../src/RateLimit/DefaultRateLimiting.php#L105-L113)
+#### [`shouldEnforce`](../../../src/RateLimit/DefaultRateLimiting.php#L106-L114)
 
 Returns `bool`
 
@@ -94,7 +94,7 @@ Returns `bool`
 
 **Throws:** `DependencyException`
 
-#### [`enforceRateLimit`](../../../src/RateLimit/DefaultRateLimiting.php#L120-L167)
+#### [`enforceRateLimit`](../../../src/RateLimit/DefaultRateLimiting.php#L121-L162)
 
 Returns `void`
 
@@ -107,7 +107,7 @@ Returns `void`
 
 **Throws:** `RateLimitException`, `DateMalformedIntervalStringException`
 
-#### [`getCooledDown`](../../../src/RateLimit/DefaultRateLimiting.php#L175-L193)
+#### [`getCooledDown`](../../../src/RateLimit/DefaultRateLimiting.php#L170-L188)
 
 Returns `FediE2EE\PKDServer\RateLimit\RateLimitData`
 
@@ -121,7 +121,7 @@ Reduce the cooldown until zero or the cooldown window is in the future:
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`processTTL`](../../../src/RateLimit/DefaultRateLimiting.php#L201-L214)
+#### [`processTTL`](../../../src/RateLimit/DefaultRateLimiting.php#L196-L209)
 
 Returns `int`
 
@@ -131,7 +131,7 @@ Collapse multiple types into a number of seconds.
 
 - `$ttl`: `DateInterval|int|null`
 
-#### [`getPenaltyTime`](../../../src/RateLimit/DefaultRateLimiting.php#L219-L244)
+#### [`getPenaltyTime`](../../../src/RateLimit/DefaultRateLimiting.php#L214-L239)
 
 Returns `?DateTimeImmutable`
 
@@ -142,7 +142,7 @@ Returns `?DateTimeImmutable`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`getIntervalFromFailureCount`](../../../src/RateLimit/DefaultRateLimiting.php#L249-L259)
+#### [`getIntervalFromFailureCount`](../../../src/RateLimit/DefaultRateLimiting.php#L244-L254)
 
 Returns `DateInterval`
 
@@ -152,7 +152,7 @@ Returns `DateInterval`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`recordPenalty`](../../../src/RateLimit/DefaultRateLimiting.php#L265-L274)
+#### [`recordPenalty`](../../../src/RateLimit/DefaultRateLimiting.php#L260-L267)
 
 Returns `void`
 
@@ -165,7 +165,7 @@ Returns `void`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`increaseFailures`](../../../src/RateLimit/DefaultRateLimiting.php#L279-L293)
+#### [`increaseFailures`](../../../src/RateLimit/DefaultRateLimiting.php#L294-L308)
 
 Returns `FediE2EE\PKDServer\RateLimit\RateLimitData`
 
@@ -175,7 +175,7 @@ Returns `FediE2EE\PKDServer\RateLimit\RateLimitData`
 
 **Throws:** `DateMalformedIntervalStringException`
 
-#### [`getRequestIPSubnet`](../../../src/Traits/NetworkTrait.php#L28-L42)
+#### [`getRequestIPSubnet`](../../../src/Traits/NetworkTrait.php#L27-L41)
 
 Returns `string`
 
@@ -188,7 +188,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`extractIPFromRequest`](../../../src/Traits/NetworkTrait.php#L47-L71)
+#### [`extractIPFromRequest`](../../../src/Traits/NetworkTrait.php#L46-L70)
 
 Returns `string`
 
@@ -197,7 +197,7 @@ Returns `string`
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 - `$trustedProxies`: `array` = []
 
-#### [`ipv4Mask`](../../../src/Traits/NetworkTrait.php#L76-L102)
+#### [`ipv4Mask`](../../../src/Traits/NetworkTrait.php#L75-L101)
 
 Returns `string`
 
@@ -208,7 +208,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`ipv6Mask`](../../../src/Traits/NetworkTrait.php#L107-L133)
+#### [`ipv6Mask`](../../../src/Traits/NetworkTrait.php#L106-L132)
 
 Returns `string`
 
@@ -219,7 +219,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`stringToByteArray`](../../../src/Traits/NetworkTrait.php#L138-L141)
+#### [`stringToByteArray`](../../../src/Traits/NetworkTrait.php#L137-L140)
 
 static · Returns `array`
 
@@ -227,7 +227,7 @@ static · Returns `array`
 
 - `$str`: `string`
 
-#### [`byteArrayToString`](../../../src/Traits/NetworkTrait.php#L146-L149)
+#### [`byteArrayToString`](../../../src/Traits/NetworkTrait.php#L145-L148)
 
 static · Returns `string`
 
@@ -235,7 +235,7 @@ static · Returns `string`
 
 - `$array`: `array`
 
-#### [`getRequestActor`](../../../src/Traits/NetworkTrait.php#L151-L172)
+#### [`getRequestActor`](../../../src/Traits/NetworkTrait.php#L150-L169)
 
 Returns `?string`
 
@@ -243,7 +243,7 @@ Returns `?string`
 
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 
-#### [`getRequestDomain`](../../../src/Traits/NetworkTrait.php#L174-L182)
+#### [`getRequestDomain`](../../../src/Traits/NetworkTrait.php#L171-L179)
 
 Returns `?string`
 

@@ -15,13 +15,13 @@ Namespace: `FediE2EE\PKDServer\RateLimit\Storage`
 
 **File:** [`src/RateLimit/Storage/Filesystem.php`](../../../src/RateLimit/Storage/Filesystem.php)
 
-**Implements:** `FediE2EE\PKDServer\Interfaces\RateLimitStorageInterface`
+**Implements:** `FediE2EE\PKDServer\Interfaces\AtomicRateLimitStorageInterface`, `FediE2EE\PKDServer\Interfaces\RateLimitStorageInterface`
 
 **Uses:** `FediE2EE\PKDServer\Traits\JsonTrait`, `FediE2EE\PKD\Crypto\UtilTrait`
 
 ### Methods
 
-#### [`__construct`](../../../src/RateLimit/Storage/Filesystem.php#L41-L50)
+#### [`__construct`](../../../src/RateLimit/Storage/Filesystem.php#L45-L54)
 
 Returns `void`
 
@@ -33,7 +33,21 @@ Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`get`](../../../src/RateLimit/Storage/Filesystem.php#L59-L82)
+#### [`update`](../../../src/RateLimit/Storage/Filesystem.php#L64-L93)
+
+Returns `void`
+
+**Attributes:** `#[Override]`
+
+**Parameters:**
+
+- `$type`: `string`
+- `$identifier`: `string`
+- `$update`: `callable`
+
+**Throws:** `DateMalformedStringException`, `DependencyException`, `InputException`, `JsonException`, `SodiumException`
+
+#### [`get`](../../../src/RateLimit/Storage/Filesystem.php#L102-L125)
 
 Returns `?FediE2EE\PKDServer\RateLimit\RateLimitData`
 
@@ -46,7 +60,7 @@ Returns `?FediE2EE\PKDServer\RateLimit\RateLimitData`
 
 **Throws:** `DateMalformedStringException`, `InputException`, `JsonException`, `SodiumException`
 
-#### [`set`](../../../src/RateLimit/Storage/Filesystem.php#L89-L97)
+#### [`set`](../../../src/RateLimit/Storage/Filesystem.php#L132-L141)
 
 Returns `bool`
 
@@ -60,7 +74,7 @@ Returns `bool`
 
 **Throws:** `SodiumException`, `JsonException`
 
-#### [`delete`](../../../src/RateLimit/Storage/Filesystem.php#L103-L112)
+#### [`delete`](../../../src/RateLimit/Storage/Filesystem.php#L147-L156)
 
 Returns `bool`
 
@@ -73,7 +87,7 @@ Returns `bool`
 
 **Throws:** `SodiumException`
 
-#### [`getFilesystemPath`](../../../src/RateLimit/Storage/Filesystem.php#L117-L138)
+#### [`getFilesystemPath`](../../../src/RateLimit/Storage/Filesystem.php#L175-L193)
 
 Returns `string`
 
@@ -247,13 +261,13 @@ Strip all newlines (CR, LF) characters from a string.
 
 **File:** [`src/RateLimit/Storage/Redis.php`](../../../src/RateLimit/Storage/Redis.php)
 
-**Implements:** `FediE2EE\PKDServer\Interfaces\RateLimitStorageInterface`
+**Implements:** `FediE2EE\PKDServer\Interfaces\AtomicRateLimitStorageInterface`, `FediE2EE\PKDServer\Interfaces\RateLimitStorageInterface`
 
 **Uses:** `FediE2EE\PKDServer\Traits\JsonTrait`, `FediE2EE\PKD\Crypto\UtilTrait`
 
 ### Methods
 
-#### [`__construct`](../../../src/RateLimit/Storage/Redis.php#L28-L36)
+#### [`__construct`](../../../src/RateLimit/Storage/Redis.php#L31-L39)
 
 Returns `void`
 
@@ -262,9 +276,21 @@ Returns `void`
 - `$redis`: `Predis\Client`
 - `$cacheKey`: `?string` = null
 
-**Throws:** `DependencyException`
+**Throws:** `Exception`
 
-#### [`get`](../../../src/RateLimit/Storage/Redis.php#L44-L52)
+#### [`update`](../../../src/RateLimit/Storage/Redis.php#L42-L69)
+
+Returns `void`
+
+**Attributes:** `#[Override]`
+
+**Parameters:**
+
+- `$type`: `string`
+- `$identifier`: `string`
+- `$update`: `callable`
+
+#### [`get`](../../../src/RateLimit/Storage/Redis.php#L79-L87)
 
 Returns `?FediE2EE\PKDServer\RateLimit\RateLimitData`
 
@@ -275,9 +301,9 @@ Returns `?FediE2EE\PKDServer\RateLimit\RateLimitData`
 - `$type`: `string`
 - `$identifier`: `string`
 
-**Throws:** `InputException`, `JsonException`, `SodiumException`
+**Throws:** `DateMalformedStringException`, `InputException`, `JsonException`, `SodiumException`
 
-#### [`set`](../../../src/RateLimit/Storage/Redis.php#L59-L64)
+#### [`set`](../../../src/RateLimit/Storage/Redis.php#L94-L99)
 
 Returns `bool`
 
@@ -291,7 +317,7 @@ Returns `bool`
 
 **Throws:** `JsonException`, `SodiumException`
 
-#### [`delete`](../../../src/RateLimit/Storage/Redis.php#L70-L75)
+#### [`delete`](../../../src/RateLimit/Storage/Redis.php#L105-L110)
 
 Returns `bool`
 

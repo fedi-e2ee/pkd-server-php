@@ -4,10 +4,35 @@ Namespace: `FediE2EE\PKDServer\Interfaces`
 
 ## Classes
 
+- [AtomicRateLimitStorageInterface](#atomicratelimitstorageinterface) - interface
 - [HttpCacheInterface](#httpcacheinterface) - interface
 - [LimitingHandlerInterface](#limitinghandlerinterface) - interface
 - [RateLimitInterface](#ratelimitinterface) - interface
 - [RateLimitStorageInterface](#ratelimitstorageinterface) - interface
+
+---
+
+## AtomicRateLimitStorageInterface
+
+**abstract interface** `FediE2EE\PKDServer\Interfaces\AtomicRateLimitStorageInterface`
+
+**File:** [`src/Interfaces/AtomicRateLimitStorageInterface.php`](../../../src/Interfaces/AtomicRateLimitStorageInterface.php)
+
+**Implements:** `FediE2EE\PKDServer\Interfaces\RateLimitStorageInterface`
+
+### Methods
+
+#### [`update`](../../../src/Interfaces/AtomicRateLimitStorageInterface.php#L14)
+
+abstract · Returns `void`
+
+Apply a read-modify-write operation to a single counter.
+
+**Parameters:**
+
+- `$type`: `string`
+- `$identifier`: `string`
+- `$update`: `callable`
 
 ---
 

@@ -90,13 +90,13 @@ Returns `self`
 
 ### Methods
 
-#### [`__construct`](../../../src/Dependency/InjectConfigStrategy.php#L25-L32)
+#### [`__construct`](../../../src/Dependency/InjectConfigStrategy.php#L28-L35)
 
 Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`invokeRouteCallable`](../../../src/Dependency/InjectConfigStrategy.php#L38-L69)
+#### [`invokeRouteCallable`](../../../src/Dependency/InjectConfigStrategy.php#L41-L79)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
