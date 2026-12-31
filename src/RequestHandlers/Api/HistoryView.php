@@ -97,7 +97,7 @@ class HistoryView implements RequestHandlerInterface, HttpCacheInterface
                 'dir-signature' => $leaf->signature,
                 'encrypted-message' => $leaf->contents,
                 'message' => $message,
-                'rewrapped-keys' => $rewrappedKeys,
+                'rewrapped-keys' => $rewrappedKeys === null ? null : (object) $rewrappedKeys,
                 'witnesses' => $this->merkleState->getCosignatures($leaf->primaryKey),
             ] + $proof);
         });

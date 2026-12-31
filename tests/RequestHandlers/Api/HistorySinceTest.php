@@ -51,6 +51,7 @@ use PHPUnit\Framework\Attributes\{
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Throwable;
+use function json_decode, str_repeat, strlen, urlencode;
 
 #[CoversClass(HistorySince::class)]
 #[UsesClass(AppCache::class)]
@@ -106,6 +107,7 @@ class HistorySinceTest extends TestCase
         $handler = new Handler();
 
         $reflector = new ReflectionClass(HistorySince::class);
+        /** @var HistorySince $sinceHandler */
         $sinceHandler = $reflector->newInstanceWithoutConstructor();
         $sinceHandler->injectConfig($config);
         $constructor = $reflector->getConstructor();
@@ -147,7 +149,9 @@ class HistorySinceTest extends TestCase
         for ($i = 0; $i < 3; ++$i) {
             $response = $sinceHandler->handle($request);
             $this->assertSame(200, $response->getStatusCode());
-            $body = json_decode($response->getBody()->getContents(), true);
+            $json = $response->getBody()->getContents();
+            $this->assertIsObject(json_decode($json)->records[0]->{'rewrapped-keys'});
+            $body = json_decode($json, true);
             $this->assertSame('fedi-e2ee:v1/api/history/since', $body['!pkd-context']);
             // Verify current-time field
             $this->assertArrayHasKey('current-time', $body);

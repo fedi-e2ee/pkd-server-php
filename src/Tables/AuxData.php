@@ -159,12 +159,13 @@ class AuxData extends Table
         if (!$row) {
             return [];
         }
+        $row = self::assertArray($row);
         $decrypted = $this->getCipher()->decryptRow(self::rowToStringArray($row));
         $insertTime = (string) new DateTimeImmutable(
             self::decryptedString($decrypted, 'inserttime')
         )->getTimestamp();
-        $revokeTime = is_string($decrypted['revoketime'])
-            ? (string) new DateTimeImmutable($decrypted['revoketime'])->getTimestamp()
+        $revokeTime = is_string($row['revoketime'])
+            ? (string) new DateTimeImmutable($row['revoketime'])->getTimestamp()
             : null;
         $inclusionProof = null;
         if (is_string($decrypted['inclusionproof'])) {
@@ -178,7 +179,7 @@ class AuxData extends Table
             'inclusion-proof' => $inclusionProof,
             'merkle-root' => $decrypted['insertmerkleroot'],
             'revoked' => $revokeTime,
-            'revoke-root' => $decrypted['revokemerkleroot'],
+            'revoke-root' => $row['revokemerkleroot'],
         ];
     }
 

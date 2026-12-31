@@ -112,6 +112,8 @@ class GetKeyTest extends TestCase
         $this->assertSame('fedi-e2ee:v1/api/actor/key-info', $body['!pkd-context']);
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertSame(Payload::wireKey($keypair->getPublicKey()), $body['public-key']);
+        $this->assertNull($body['revoked']);
+        $this->assertNull($body['revoke-root']);
         $this->assertNotInTransaction();
     }
 

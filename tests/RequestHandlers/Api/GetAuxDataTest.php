@@ -185,6 +185,8 @@ class GetAuxDataTest extends TestCase
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertSame('test', $body['aux-type']);
         $this->assertSame('test-data', $body['aux-data']);
+        $this->assertNull($body['revoked']);
+        $this->assertNull($body['revoke-root']);
         $this->assertNotInTransaction();
     }
 

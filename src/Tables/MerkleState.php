@@ -148,8 +148,8 @@ class MerkleState extends Table
             $this->lockPosition();
             // Keep one verified token per witness and head, including the leafless empty head.
             $where = ['witness' => $witness['witnessid'], 'leaf' => $leaf?->primaryKey];
-            $existing = $this->db->cell(
-                'SELECT cosignatureid FROM pkd_merkle_witness_cosignatures WHERE witness = ? AND ' .
+            $existing = $this->db->row(
+                'SELECT cosignatureid, cosignature FROM pkd_merkle_witness_cosignatures WHERE witness = ? AND ' .
                     ($empty ? 'leaf IS NULL' : 'leaf = ?'),
                 $witness['witnessid'],
                 ...($empty ? [] : [$leaf->primaryKey])
@@ -159,6 +159,16 @@ class MerkleState extends Table
                     'pkd_merkle_witness_cosignatures',
                     $where + ['cosignature' => $cosignature]
                 );
+            } else {
+                $existing = self::assertArray($existing);
+                $previous = self::jsonDecode($existing['cosignature']);
+                if ((int) $tmp['current-time'] > (int) $previous['current-time']) {
+                    $this->db->update(
+                        'pkd_merkle_witness_cosignatures',
+                        ['cosignature' => $cosignature],
+                        ['cosignatureid' => $existing['cosignatureid']]
+                    );
+                }
             }
             $this->db->commit();
         } catch (Throwable $e) {
@@ -409,7 +419,7 @@ class MerkleState extends Table
                 'dir-signature' => $row['signature'],
                 'message' => $message,
                 'merkle-root' => $row['root'],
-                'rewrapped-keys' => $rewrappedKeys,
+                'rewrapped-keys' => $rewrappedKeys === null ? null : (object) $rewrappedKeys,
             ];
         }
         return $return;

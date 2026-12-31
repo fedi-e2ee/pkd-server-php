@@ -14,6 +14,7 @@ use FediE2EE\PKD\Crypto\Merkle\{
 };
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\AddKey,
+    CanonicalJson,
     Cosignature,
     Handler,
     HistoricalRecord
@@ -63,6 +64,7 @@ use PHPUnit\Framework\Attributes\{
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Throwable;
+use function bin2hex, hash, json_decode, random_bytes, str_repeat, strlen, urlencode;
 
 #[CoversClass(HistoryView::class)]
 #[UsesClass(AppCache::class)]
@@ -145,7 +147,9 @@ class HistoryViewTest extends TestCase
         $request = $request->withAttribute('hash', $newRoot);
         $response = $viewHandler->handle($request);
         $this->assertSame(200, $response->getStatusCode());
-        $body = json_decode($response->getBody()->getContents(), true);
+        $json = $response->getBody()->getContents();
+        $this->assertIsObject(json_decode($json)->{'rewrapped-keys'});
+        $body = json_decode($json, true);
         $this->assertSame('fedi-e2ee:v1/api/history/view', $body['!pkd-context']);
 
         // Verify all expected response fields
@@ -325,6 +329,16 @@ class HistoryViewTest extends TestCase
             ]
         );
 
+        $empty = (new Cosignature(new IncrementalTree()))->cosign($witnessSK, $config->getParams()->logUrl);
+        $emptyRoot = $config->getParams()->getEmptyTreeRoot();
+        $older = $this->olderCosignature($empty, $witnessSK);
+        $merkleState->addWitnessCosignature($witnessHostname, $emptyRoot, $older);
+        $merkleState->addWitnessCosignature($witnessHostname, $emptyRoot, $empty);
+        $merkleState->addWitnessCosignature($witnessHostname, $emptyRoot, $older);
+        $observations = $merkleState->getCosignatures(null);
+        $this->assertCount(1, $observations);
+        $this->assertSame($empty, $observations[0]['cosignature']);
+
         // Build the Merkle tree from scratch to create a valid cosignature
         $zerothRoot = (new Tree())->getEncodedRoot();
         $allHashes = $merkleState->getHashesSince($zerothRoot, 1000);
@@ -340,6 +354,8 @@ class HistoryViewTest extends TestCase
             // When we reach our target root, create the cosignature
             if ($thisRoot === $newRoot) {
                 $cosigned = $cosign->cosign($witnessSK, $config->getParams()->logUrl);
+                $older = $this->olderCosignature($cosigned, $witnessSK);
+                $merkleState->addWitnessCosignature($witnessHostname, $thisRoot, $older);
 
                 // Setup cosign handler and submit
                 $reflector = new ReflectionClass(HistoryCosign::class);
@@ -357,6 +373,7 @@ class HistoryViewTest extends TestCase
                 )->withAttribute('hash', $thisRoot);
                 $cosignResponse = $cosignHandler->handle($cosignRequest);
                 $this->assertSame(200, $cosignResponse->getStatusCode());
+                $merkleState->addWitnessCosignature($witnessHostname, $thisRoot, $older);
                 $targetRoot = $thisRoot;
             }
             $tree = $cosign->getTree();
@@ -376,7 +393,19 @@ class HistoryViewTest extends TestCase
         $this->assertNotEmpty($body['witnesses'], 'Witnesses array should contain cosignatures');
         $this->assertCount(1, $body['witnesses']);
         $this->assertSame($witnessHostname, $body['witnesses'][0]['witness']);
+        $this->assertSame($cosigned, $body['witnesses'][0]['cosignature']);
 
         $this->assertNotInTransaction();
+    }
+
+    /**
+     * @throws Throwable
+     */
+    private function olderCosignature(string $cosigned, SecretKey $key): string
+    {
+        $payload = (array) CanonicalJson::object($cosigned);
+        $payload['current-time'] = (string) ((int) $payload['current-time'] - 600);
+        $payload['signature'] = Base64UrlSafe::encodeUnpadded($key->sign(Cosignature::signatureInput($payload)));
+        return CanonicalJson::encode($payload);
     }
 }

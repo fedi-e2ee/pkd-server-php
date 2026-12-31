@@ -156,11 +156,13 @@ class PublicKeys extends Table
         if (empty($row)) {
             return [];
         }
+        $row = self::assertArray($row);
         $decrypted = $this->getCipher()->decryptRow(self::rowToStringArray($row));
-        $insertTime = (string) new DateTimeImmutable(self::decryptedString($decrypted, 'inserttime'))->getTimestamp();
-        $revokeTimeValue = $decrypted['revoketime'] ?? null;
-        $revokeTime = is_string($revokeTimeValue) && !empty($revokeTimeValue)
-            ? (string) new DateTimeImmutable($revokeTimeValue)->getTimestamp()
+        $insertTime = (string) new DateTimeImmutable(
+            self::decryptedString($decrypted, 'inserttime')
+        )->getTimestamp();
+        $revokeTime = is_string($row['revoketime'])
+            ? (string) new DateTimeImmutable($row['revoketime'])->getTimestamp()
             : null;
         $inclusionProof = json_decode(
             self::decryptedString($decrypted, 'inclusionproof'),
@@ -175,7 +177,7 @@ class PublicKeys extends Table
         return [
             'merkle-root' => $decrypted['insertmerkleroot'],
             'public-key' => $decrypted['publickey'],
-            'revoke-root' => $decrypted['revokemerkleroot'],
+            'revoke-root' => $row['revokemerkleroot'],
             'created' => $insertTime,
             'revoked' => $revokeTime,
             'inclusion-proof' => $inclusionProof,
