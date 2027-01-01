@@ -50,10 +50,12 @@ use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
+use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Throwable;
+use function hash;
 
 #[CoversClass(Revoke::class)]
 #[UsesClass(AppCache::class)]
@@ -174,6 +176,10 @@ class RevokeTest extends TestCase
         $body = json_decode((string) $response->getBody(), true);
         $this->assertSame('fedi-e2ee:v1/api/revoke', $body['!pkd-context']);
         $this->assertIsString($body['time']);
+        $this->assertSame(
+            Base64UrlSafe::encodeUnpadded(hash('sha256', $token, true)),
+            $body['revocation-token-hash']
+        );
 
         $pks = $this->table('PublicKeys');
         $this->assertEmpty($pks->getPublicKeysFor($canonical));

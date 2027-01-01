@@ -31,6 +31,7 @@ use FediE2EE\PKDServer\Exceptions\{
 use JsonException as BaseJsonException;
 use Laminas\Diactoros\Response;
 use Override;
+use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\PQCrypto\Exception\{
     MLDSAInternalException,
     PQCryptoCompatException
@@ -44,6 +45,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Random\RandomException;
 use SodiumException;
 use Throwable;
+use function hash;
 
 class Revoke implements RequestHandlerInterface, LimitingHandlerInterface
 {
@@ -132,7 +134,13 @@ class Revoke implements RequestHandlerInterface, LimitingHandlerInterface
                 )
             );
         }
-        return $this->json(['!pkd-context' => 'fedi-e2ee:v1/api/revoke', 'time' => $this->time()]);
+        return $this->json([
+            '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
+            'time' => $this->time(),
+            'revocation-token-hash' => Base64UrlSafe::encodeUnpadded(
+                hash('sha256', $body->{'revocation-token'}, true)
+            ),
+        ]);
     }
 
     #[Override]
