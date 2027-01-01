@@ -121,10 +121,13 @@ CREATE TABLE IF NOT EXISTS pkd_totp_secrets (
 CREATE TABLE IF NOT EXISTS pkd_activitystream_queue (
     queueid BIGINT PRIMARY KEY AUTO_INCREMENT,
     message TEXT,
+    rate_limits TEXT,
+    claimed_until BIGINT NOT NULL DEFAULT 0,
     processed BOOLEAN DEFAULT FALSE,
     successful BOOLEAN DEFAULT FALSE,
     created TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    modified TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    modified TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX pkd_queue_pending_idx (processed, queueid)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS pkd_log (

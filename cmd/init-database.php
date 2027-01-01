@@ -89,6 +89,23 @@ foreach ($files as $file) {
     }
 }
 
+if ($tableExists) {
+    try {
+        $db->run('SELECT rate_limits FROM pkd_activitystream_queue WHERE 1=0');
+    } catch (PDOException) {
+        $db->exec('ALTER TABLE pkd_activitystream_queue ADD COLUMN rate_limits TEXT');
+    }
+    try {
+        $db->run('SELECT claimed_until FROM pkd_activitystream_queue WHERE 1=0');
+    } catch (PDOException) {
+        $sql = 'ALTER TABLE pkd_activitystream_queue ADD COLUMN claimed_until BIGINT NOT NULL DEFAULT 0';
+        if ($driver === 'mysql') {
+            $sql .= ', ADD INDEX pkd_queue_pending_idx (processed, queueid)';
+        }
+        $db->exec($sql);
+    }
+}
+
 // CREATE TABLE IF NOT EXISTS leaves the original MySQL TEXT limits in place on upgrades.
 if ($driver === 'mysql' && $tableExists) {
     foreach (['pkd_merkle_state' => 'merkle_state', 'pkd_peers' => 'incrementaltreestate'] as $table => $column) {

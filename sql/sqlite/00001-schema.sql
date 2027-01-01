@@ -120,11 +120,14 @@ CREATE TABLE IF NOT EXISTS pkd_totp_secrets (
 CREATE TABLE IF NOT EXISTS pkd_activitystream_queue (
     queueid INTEGER PRIMARY KEY AUTOINCREMENT,
     message TEXT,
+    rate_limits TEXT,
+    claimed_until BIGINT NOT NULL DEFAULT 0,
     processed BOOLEAN DEFAULT FALSE,
     successful BOOLEAN DEFAULT FALSE,
     created TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     modified TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS pkd_queue_pending_idx ON pkd_activitystream_queue (queueid) WHERE NOT processed;
 
 CREATE TABLE IF NOT EXISTS pkd_log (
     logid INTEGER PRIMARY KEY AUTOINCREMENT,

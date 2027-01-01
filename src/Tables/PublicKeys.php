@@ -73,6 +73,7 @@ use ParagonIE\EasyDB\EasyStatement;
 use PDOException;
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
+use RangeException;
 use SodiumException;
 use TypeError;
 use function array_any, hash_equals, is_array, is_null, is_string, json_decode, random_bytes;
@@ -479,10 +480,26 @@ class PublicKeys extends Table
      */
     public function revokeKeyThirdParty(Payload $payload): bool
     {
+        $message = $payload->message;
+        if (!($message instanceof RevokeKeyThirdParty)) {
+            throw new ProtocolException('Invalid message type');
+        }
+
+        // Check the token before signing a leaf or taking the directory write lock.
+        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty-validation-steps
+        //# Validate signature for  `version || REVOCATION_CONSTANT || public_key`, using `public_key`.
+        try {
+            $revocation = new Revocation();
+            [$subject, $signed, $signature] = $revocation->decode($message->getRevocationToken());
+            $subject->verifyThrow($signature, $signed);
+        } catch (CryptoException|MLDSAInternalException|RangeException|SodiumException $ex) {
+            throw new ProtocolException('Invalid revocation token', 0, $ex);
+        }
+
         return $this->protocolMethod(
             $payload,
             'RevokeKeyThirdParty',
-            fn (MerkleLeaf $leaf, Payload $payload) => $this->revokeKeyThirdPartyCallback($leaf, $payload),
+            fn (MerkleLeaf $leaf) => $this->revokeKeyThirdPartyCallback($leaf, $subject),
             self::ENCRYPTION_DISALLOWED
         );
     }
@@ -750,32 +767,10 @@ class PublicKeys extends Table
     //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty
     //# This is a special message type in two ways:
     /**
-     * @throws CryptoException
      * @throws DuplicateRevocation
-     * @throws MLDSAInternalException
-     * @throws NotImplementedException
-     * @throws ProtocolException
-     * @throws SodiumException
-     * @throws TableException
      */
-    protected function revokeKeyThirdPartyCallback(MerkleLeaf $leaf, Payload $payload): bool
+    protected function revokeKeyThirdPartyCallback(MerkleLeaf $leaf, PublicKey $subject): bool
     {
-        $message = $payload->message;
-        if (!($message instanceof RevokeKeyThirdParty)) {
-            throw new ProtocolException('Invalid message type');
-        }
-        $token = $message->getRevocationToken();
-
-        $revocation = new Revocation();
-        [$subject, $signed, $signature] = $revocation->decode($token);
-
-        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty-validation-steps
-        //# Validate signature for  `version || REVOCATION_CONSTANT || public_key`, using `public_key`.
-        // First, let's make sure the signature is valid.
-        if (!$subject->verify($signature, $signed)) {
-            throw new ProtocolException('Invalid signature on revocation token');
-        }
-
         $identity = hash('sha256', 'FediPKD1' . $subject->getBytes());
         if ($this->db->exists('SELECT 1 FROM pkd_revoked_keys WHERE identity_hash = ?', $identity)) {
             throw new DuplicateRevocation();

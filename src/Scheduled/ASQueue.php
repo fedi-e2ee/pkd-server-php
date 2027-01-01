@@ -9,14 +9,17 @@ use FediE2EE\PKDServer\ActivityPub\{
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
     HttpSignatureException,
-    NetworkException
+    NetworkException,
+    NotImplementedException
 };
 use FediE2EE\PKD\Crypto\HttpSignature;
 use FediE2EE\PKDServer\Exceptions\{
+    ActivityPubException,
     CacheException,
+    ConcurrentException,
     DependencyException,
-    ProtocolException
-};
+    ProtocolException,
+    TableException};
 use JsonException;
 use ParagonIE\PQCrypto\Exception\{
     MLDSAInternalException,
@@ -35,17 +38,21 @@ use GuzzleHttp\{
 use ParagonIE\Certainty\Exception\CertaintyException;
 use ParagonIE\ConstantTime\Base64;
 use ParagonIE\EasyDB\EasyDB;
+use ParagonIE\HPKE\HPKEException;
+use PDOException;
 use Psr\Http\Message\RequestInterface;
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
+use RangeException;
 use SodiumException;
 use Throwable;
 use TypeError;
-use function defined, hash, is_null;
+use function defined, hash, is_null, time;
 
 class ASQueue
 {
     use ConfigTrait;
+    private const int CLAIM_SECONDS = 300;
     private EasyDB $db;
     private Client $http;
     protected ?WebFinger $webFinger = null;
@@ -66,50 +73,104 @@ class ASQueue
         $this->webFinger = new WebFinger($config, $this->http, $config->getCaCertFetch());
     }
 
-    /**
-     * ASQueue::run() is a very dumb method.
-     *
-     * All this method does is grab the unprocessed messages, order them, decode them, and then pass them onto
-     * Protocol::process().
-     *
-     * The logic is entirely contained to Protocol and the Table classes.
-     *
-     * @throws DependencyException
-     */
     public function run(): void
     {
         $workload = $this->db->run(
             "SELECT * FROM pkd_activitystream_queue
-            WHERE NOT processed
-            ORDER BY queueid ASC"
+            WHERE NOT processed AND claimed_until <= ?
+            ORDER BY queueid ASC LIMIT 100",
+            time()
         );
         $protocol = new Protocol($this->config);
         foreach ($workload as $queue) {
-            $success = false;
+            // Another worker may have claimed this row since the SELECT.
+            $until = time() + self::CLAIM_SECONDS;
+            $claimed = $this->db->update(
+                'pkd_activitystream_queue',
+                ['claimed_until' => $until],
+                ['queueid' => $queue['queueid'], 'processed' => false, 'claimed_until' => $queue['claimed_until']]
+            );
+            if (!$claimed) {
+                continue;
+            }
             try {
-                $decoded = self::jsonDecodeObject($queue['message']);
-                $enqueued = ActivityStream::fromDecoded($decoded);
-                try {
-                    $results = $protocol->process($enqueued);
-                    $success = true;
-                    $this->replySuccess($enqueued, $results);
-                } catch (ProtocolException $ex) {
-                    $this->replyFailure($enqueued, $ex);
-                }
+                $this->process($protocol, $queue, $until);
             } catch (Throwable $ex) {
                 $this->config()->getLogger()->error($ex->getMessage());
                 fwrite(STDERR, $ex->getMessage() . PHP_EOL);
             }
+        }
+    }
 
-            // Update the database to mark this field as processed and whether it was successful.
-            $this->db->update(
+    /**
+     * @param array<string, mixed> $queue
+     *
+     * @throws ActivityPubException
+     * @throws CacheException
+     * @throws ConcurrentException
+     * @throws CryptoException
+     * @throws DependencyException
+     * @throws GuzzleException
+     * @throws HPKEException
+     * @throws InvalidArgumentException
+     * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
+     * @throws NotImplementedException
+     * @throws ProtocolException
+     * @throws RandomException
+     * @throws SodiumException
+     * @throws TableException
+     */
+    private function process(Protocol $protocol, array $queue, int $until): void
+    {
+        $results = null;
+        $rejection = null;
+        $decoded = self::jsonDecodeObject($queue['message']);
+        $enqueued = ActivityStream::fromDecoded($decoded);
+        try {
+            $results = $protocol->process($enqueued);
+        } catch (ProtocolException|CryptoException|HPKEException|MLDSAInternalException|RangeException $ex) {
+            if ($ex instanceof NetworkException || $ex instanceof NotImplementedException) {
+                throw $ex;
+            }
+            if ($ex->getPrevious() instanceof PDOException || $ex->getPrevious() instanceof GuzzleException) {
+                throw $ex;
+            }
+            $rejection = $ex;
+        } finally {
+            // Only the owner of this claim can finish the row, charge the sender or send a reply.
+            $finished = $this->db->update(
                 'pkd_activitystream_queue',
-                [
-                    'processed' => true,
-                    'successful' => $success,
-                ],
-                ['queueid' => $queue['queueid']]
+                ['processed' => true, 'successful' => !is_null($results), 'rate_limits' => null],
+                ['queueid' => $queue['queueid'], 'claimed_until' => $until, 'processed' => false]
             );
+        }
+        if (!$finished) {
+            return;
+        }
+        if (!is_null($results)) {
+            $this->replySuccess($enqueued, $results);
+            return;
+        }
+        if (!is_null($queue['rate_limits'])) {
+            $this->recordPenalties($queue['rate_limits']);
+        }
+        if ($rejection instanceof ProtocolException) {
+            $this->replyFailure($enqueued, $rejection);
+        }
+    }
+
+    private function recordPenalties(string $identifiers): void
+    {
+        $limit = $this->config()->getRateLimit();
+        if (!$limit->isEnabled()) {
+            return;
+        }
+        foreach (self::jsonDecode($identifiers) as $type => $identifier) {
+            if ($limit->shouldEnforce($type)) {
+                $limit->recordPenalty($type, $identifier);
+            }
         }
     }
 

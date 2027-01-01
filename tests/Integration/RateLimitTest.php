@@ -5,6 +5,7 @@ namespace FediE2EE\PKDServer\Tests\Integration;
 use FediE2EE\PKD\Crypto\{
     HttpSignature,
     Protocol\ProtocolPayload,
+    Revocation,
     SecretKey
 };
 use FediE2EE\PKDServer\{
@@ -12,6 +13,7 @@ use FediE2EE\PKDServer\{
     Protocol,
     RateLimit\DefaultRateLimiting,
     RateLimit\Storage\Filesystem,
+    Scheduled\ASQueue,
     Tables\TOTP,
     Tests\HttpTestTrait,
     Traits\ConfigTrait,
@@ -22,6 +24,8 @@ use ParagonIE\ConstantTime\Base64UrlSafe;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Throwable;
 
 #[CoversNothing]
 class RateLimitTest extends TestCase
@@ -90,6 +94,96 @@ class RateLimitTest extends TestCase
         }
     }
 
+    /**
+     * @throws Throwable
+     */
+    private function signedInboxRequest(string $actor, string $content): ServerRequest
+    {
+        $key = SecretKey::generate();
+        $cache = $this->appCache('webfinger-public-key');
+        $cache->set($cache->deriveKey($actor), $key->getPublicKey()->toString());
+
+        $body = json_encode([
+            '@context' => 'https://www.w3.org/ns/activitystreams',
+            'type' => 'Create',
+            'id' => $actor . '/messages/1',
+            'actor' => $actor,
+            'object' => [
+                'type' => 'Note',
+                'to' => ['https://localhost/users/pubkeydir'],
+                'content' => $content,
+            ],
+        ]);
+        $digest = hash('sha256', $body, true);
+        $headers = [
+            'Content-Type' => 'application/activity+json',
+            'Content-Digest' => 'sha-256=:' . base64_encode($digest) . ':',
+        ];
+        $request = new ServerRequest('POST', '/users/pubkeydir/inbox', $headers, $body, '1.1', [
+            'REMOTE_ADDR' => '192.0.2.5',
+        ]);
+        $resp (new HttpSignature())->sign(
+            $key,
+            $request,
+            ['@method', '@path', 'content-type', 'content-digest'],
+            $actor . '#http'
+        );
+        if (!($resp instanceof ServerRequestInterface)) {
+            $this->fail('type error');
+        }
+        return $resp;
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRejectedInboxMessagePenalizesVerifiedSenderOnce(): void
+    {
+        $this->truncateTables();
+        $actor = 'https://queue.example.test/users/alice';
+        $request = $this->signedInboxRequest($actor, '{');
+        $response = $this->dispatchRequest($request);
+        $this->assertSame(202, $response->getStatusCode());
+        $storage = $this->limit->getStorage();
+        $this->assertNull($storage->get('ip', '192.0.2.5/32'));
+
+        $db = $this->config()->getDb();
+        $db->run('UPDATE pkd_activitystream_queue SET claimed_until = ?', time() + 60);
+        (new ASQueue($this->config()))->run();
+        $this->assertNull($storage->get('actor', $actor));
+
+        // A replacement worker can recover an expired claim, but cannot charge it again.
+        $db->run('UPDATE pkd_activitystream_queue SET claimed_until = ?', time() - 1);
+        (new ASQueue($this->config()))->run();
+        (new ASQueue($this->config()))->run();
+        $this->assertTrue($db->exists(
+            'SELECT 1 FROM pkd_activitystream_queue WHERE processed AND NOT successful AND rate_limits IS NULL'
+        ));
+        $this->assertSame(1, $storage->get('ip', '192.0.2.5/32')?->failures);
+        $this->assertSame(1, $storage->get('actor', $actor)?->failures);
+        $this->assertSame(1, $storage->get('domain', 'queue.example.test')?->failures);
+        $this->assertThrottled($this->dispatchRequest($request));
+        $storage->delete('ip', '192.0.2.5/32');
+        $this->assertThrottled($this->dispatchRequest($request));
+
+        $hpke = $this->config()->getHPKE();
+        $other = 'https://other.example.test/users/bob';
+        $request = $this->signedInboxRequest($other, json_encode([
+            '!pkd-context' => 'fedi-e2ee:v1-encrypted-message',
+            'actor' => $other,
+            'hpke-ciphersuite' => $hpke->suite(),
+            'hpke-key-id' => $hpke->keyId(),
+            'encrypted-message' => 'hpke:AAAA',
+        ]));
+        $this->assertSame(202, $this->dispatchRequest($request)->getStatusCode());
+        (new ASQueue($this->config()))->run();
+        $this->assertSame(1, $storage->get('actor', $other)?->failures);
+        $this->assertSame(1, $storage->get('actor', $actor)?->failures);
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testUnsignedInboxDeliveryDoesNotChargeTheClaimedActor(): void
     {
         $actor = 'https://example.test/users/alice';
@@ -104,6 +198,52 @@ class RateLimitTest extends TestCase
         $this->assertThrottled($this->dispatchRequest($request));
     }
 
+    /**
+     * @throws Throwable
+     */
+    public function testInvalidRevocationPenalizesSource(): void
+    {
+        $this->truncateTables();
+        $revocation = new Revocation();
+        $token = $revocation->revokeThirdParty(SecretKey::generate());
+        [, $signed, $signature] = $revocation->decode($token);
+        $signature[0] = $signature[0] ^ "\x01";
+        $invalid = Base64UrlSafe::encodeUnpadded($signed . $signature);
+        $signature[-1] = "\xff";
+        $malformed = Base64UrlSafe::encodeUnpadded($signed . $signature);
+        $db = $this->config()->getDb();
+        $storage = $this->limit->getStorage();
+        $body = [
+            '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
+            'current-time' => (string) time(),
+        ];
+        foreach ([$invalid, $malformed, substr($token, 0, -4)] as $badToken) {
+            $body['revocation-token'] = $badToken;
+            $request = new ServerRequest('POST', '/api/revoke', [], json_encode($body), '1.1', [
+                'REMOTE_ADDR' => '192.0.2.4',
+            ]);
+            $response = $this->dispatchRequest($request);
+            $this->assertSame(204, $response->getStatusCode());
+            $this->assertSame('', (string) $response->getBody());
+            $key = $this->config()->getSigningKeys()->publicKey;
+            $this->assertTrue((new HttpSignature())->verifyBody($key, $response));
+            $this->assertSame(1, $storage->get('ip', '192.0.2.4/32')?->failures);
+            $this->assertThrottled($this->dispatchRequest($request));
+            $storage->delete('ip', '192.0.2.4/32');
+        }
+        $this->assertSame(0, (int) $db->cell('SELECT COUNT(*) FROM pkd_merkle_leaves'));
+
+        $body['revocation-token'] = $token;
+        $request = $this->makePostRequest('/api/revoke', $body);
+        $this->assertSame(200, $this->dispatchRequest($request)->getStatusCode());
+        $this->assertSame(200, $this->dispatchRequest($request)->getStatusCode());
+        $this->assertNull($storage->get('ip', $this->limit->getRequestSubnet($request)));
+        $this->assertSame(1, (int) $db->cell('SELECT COUNT(*) FROM pkd_merkle_leaves'));
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testWrongOtpPenalizesOnlyAuthenticatedInstanceAndSource(): void
     {
         $this->truncateTables();

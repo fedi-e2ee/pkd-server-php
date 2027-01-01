@@ -128,6 +128,17 @@ sudo systemctl reload apache2
 **File:** `/etc/nginx/sites-available/demo.publickey.directory`
 
 ```nginx
+# Reject unknown hosts before forwarding requests to PHP.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+    return 400;
+}
+
 # Redirect HTTP to HTTPS
 server {
     listen 80;
@@ -364,6 +375,14 @@ $options = []; // optional
 return new EasyDBCache(new PDO('pgsql:host=localhost;dbname=pkd', 'username', 'password', $options));
 ```
 
+When upgrading an existing installation, stop the queue workers and run `php cmd/init-database.php` before
+resuming deliveries. This adds the fields used to claim pending messages and record rate limits. Messages
+queued before the upgrade have no recorded source and will be processed without a penalty.
+
+The inbox returns HTTP 503 when 1,000 messages are pending. Each worker takes up to 100 messages per run.
+A worker can reclaim a message after five minutes if the original worker stops. Processing clears the
+stored rate-limit identifiers, including the source subnet.
+
 ### Configuring the PKD Parameters
 
 The closing stanza of `config/local/params.php` contains some core settings for your Public Key Directory instance.
@@ -386,7 +405,9 @@ The `otpMaxLife` parameter specifies how long One-Time Passwords are allowed to 
 The `actorUsername` and `hostname` define the actor name that accepts DMs in order to publish Protocol Messages.
 The default `pubkeydir` is fine for most setups.
 
-The `hostname` parameter should match the hostname from your virtual host.
+Set `hostname` to the DNS name of your virtual host. The server accepts that name with or without the
+explicit HTTPS port `:443`. Configure reverse proxies to preserve the original `Host` header. The server
+ignores `X-Forwarded-Host`.
 
 The `cacheKey` is used for caching data.
 

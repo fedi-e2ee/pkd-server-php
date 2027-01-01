@@ -16,6 +16,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
 };
 use FediE2EE\PKDServer\{
     Interfaces\LimitingHandlerInterface,
+    Interfaces\RateLimitInterface,
     Meta\Route,
     Protocol,
     Traits\ReqTrait
@@ -41,7 +42,6 @@ use Psr\Http\Message\{
 };
 use Psr\Http\Server\RequestHandlerInterface;
 use Random\RandomException;
-use RangeException;
 use SodiumException;
 use Throwable;
 
@@ -119,7 +119,11 @@ class Revoke implements RequestHandlerInterface, LimitingHandlerInterface
                 'action' => 'RevokeKeyThirdParty',
                 'revocation-token' => $body->{'revocation-token'},
             ]));
-        } catch (CryptoException|BundleException|ProtocolException|InputException|RangeException|SodiumException $e) {
+        } catch (BundleException|ProtocolException|InputException) {
+            $limit = $request->getAttribute(RateLimitInterface::class);
+            if ($limit instanceof RateLimitInterface) {
+                $limit->recordPenalty('ip', $limit->getRequestSubnet($request));
+            }
             return $this->signResponse(
                 new Response(
                     'php://memory',
