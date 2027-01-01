@@ -122,7 +122,7 @@ class RateLimitTest extends TestCase
         $request = new ServerRequest('POST', '/users/pubkeydir/inbox', $headers, $body, '1.1', [
             'REMOTE_ADDR' => '192.0.2.5',
         ]);
-        $resp (new HttpSignature())->sign(
+        $resp = (new HttpSignature())->sign(
             $key,
             $request,
             ['@method', '@path', 'content-type', 'content-digest'],
