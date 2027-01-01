@@ -4102,13 +4102,13 @@ static · Returns `string`
 
 ### Methods
 
-#### [`__construct`](../../../src/RequestHandlers/Api/Revoke.php#L57-L60)
+#### [`__construct`](../../../src/RequestHandlers/Api/Revoke.php#L59-L62)
 
 Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`handle`](../../../src/RequestHandlers/Api/Revoke.php#L79-L136)
+#### [`handle`](../../../src/RequestHandlers/Api/Revoke.php#L81-L144)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -4120,7 +4120,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `BaseJsonException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`getEnabledRateLimits`](../../../src/RequestHandlers/Api/Revoke.php#L139-L142)
+#### [`getEnabledRateLimits`](../../../src/RequestHandlers/Api/Revoke.php#L147-L150)
 
 Returns `array`
 
