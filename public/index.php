@@ -2,16 +2,17 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\PublicWebRoot;
 
-use DateTimeInterface;
-use FediE2EE\PKDServer\Exceptions\RateLimitException;
+use FediE2EE\PKDServer\{
+    RequestHandlers\ErrorResponse,
+    ServerConfig
+};
 use Laminas\Diactoros\ServerRequestFactory;
 use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
-use FediE2EE\PKDServer\ServerConfig;
 use Throwable;
 
-require_once dirname(__DIR__) . '/autoload.php';
+require_once dirname(__DIR__) . '/vendor/autoload.php';
 
-// Make sure teh configuration has been loaded
+// Make sure the configuration has been loaded
 if (!isset($GLOBALS['pkdConfig']) || !($GLOBALS['pkdConfig'] instanceof ServerConfig)) {
     http_response_code(500);
     header('Content-Type: text/plain');
@@ -20,34 +21,20 @@ if (!isset($GLOBALS['pkdConfig']) || !($GLOBALS['pkdConfig'] instanceof ServerCo
 
 // Route request
 try {
-    $router = $GLOBALS['pkdConfig']->getRouter();
-    $request = ServerRequestFactory::fromGlobals();
-    (new SapiEmitter)->emit(
-        $router->dispatch($request)
-    );
-} catch (Throwable $ex) {
-    if ($ex instanceof RateLimitException) {
-        // Rate-limited by the Middleware
-        http_response_code(420);
-        if (!is_null($ex->rateLimitedUntil)) {
-            header('Retry-After: ' . $ex->rateLimitedUntil->format(DateTimeInterface::ATOM));
-        }
-        echo $ex->getMessage(), PHP_EOL;
-        if (!is_null($ex->rateLimitedUntil)) {
-            echo 'Try again after: ',
-            $ex->rateLimitedUntil->format(DateTimeInterface::ATOM),
-            PHP_EOL;
-        }
-    } elseif (defined('PKD_SERVER_DEBUG')) {
-        http_response_code(500);
-        header('Content-Type: text/plain');
-        echo 'Exception type: ', $ex::class, PHP_EOL, PHP_EOL;
-        echo $ex->getMessage(), PHP_EOL;
-        echo 'Code: ', $ex->getCode(), PHP_EOL;
-        echo str_repeat('-', 76), PHP_EOL;
-        echo $ex->getTraceAsString(), PHP_EOL;
+    $config = $GLOBALS['pkdConfig'];
+    // Check the original Host before the request factory can infer or normalize it.
+    $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
+    $hostname = strtolower($config->getParams()->hostname);
+
+    if (filter_var($hostname, FILTER_VALIDATE_IP)) {
+        $response = (new ErrorResponse($config))->error('Invalid Host header');
+    } elseif (!in_array($host, [$hostname, $hostname . ':443'], true)) {
+        $response = (new ErrorResponse($config))->error('Invalid Host header');
     } else {
-        http_response_code(500);
+        $request = ServerRequestFactory::fromGlobals();
+        $response = $config->getRouter()->dispatch($request);
     }
-    exit(1);
+} catch (Throwable $ex) {
+    $response = (new ErrorResponse($GLOBALS['pkdConfig']))->fromException($ex);
 }
+(new SapiEmitter())->emit($response);

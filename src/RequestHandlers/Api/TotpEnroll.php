@@ -2,42 +2,38 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
-use DateMalformedStringException;
 use DateTime;
+use FediE2EE\PKD\Crypto\{
+    HttpSignature,
+    Protocol\HPKEAdapter
+};
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
-    JsonException,
     NotImplementedException
 };
-use FediE2EE\PKD\Crypto\Protocol\HPKEAdapter;
 use FediE2EE\PKDServer\{
-    Exceptions\CacheException,
-    Exceptions\DependencyException,
-    Exceptions\ProtocolException,
-    Exceptions\TableException,
     Interfaces\LimitingHandlerInterface,
     Meta\Route,
+    Tables\TOTP as TOTPTable,
     Traits\ReqTrait,
     Traits\TOTPTrait
 };
-use FediE2EE\PKDServer\Tables\TOTP as TOTPTable;
+use FediE2EE\PKDServer\Exceptions\{
+    CacheException,
+    DependencyException,
+    ProtocolException,
+    TableException
+};
 use JsonException as BaseJsonException;
 use Override;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\ConstantTime\Base32;
-use ParagonIE\HPKE\HPKEException;
-use Random\RandomException;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
 };
 use Psr\Http\Server\RequestHandlerInterface;
+use Random\RandomException;
 use SodiumException;
 use Throwable;
 use TypeError;
@@ -65,22 +61,15 @@ class TotpEnroll implements RequestHandlerInterface, LimitingHandlerInterface
     }
 
     /**
-     * @throws ArrayKeyException
      * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
      * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws RandomException
      * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     #[Route("/api/totp/enroll")]
     #[Override]
@@ -88,7 +77,7 @@ class TotpEnroll implements RequestHandlerInterface, LimitingHandlerInterface
     {
         try {
             $parsed = $this->parseTotpBody(
-                $request->getBody()->getContents(),
+                (string) $request->getBody(),
                 'enrollment',
                 ['actor-id', 'key-id', 'otp-current', 'otp-previous', 'totp-secret'],
             );
@@ -99,44 +88,64 @@ class TotpEnroll implements RequestHandlerInterface, LimitingHandlerInterface
         $sub = $parsed['sub'];
 
         try {
-            $domain = $this->validateTotpRequest(
-                $body,
-                $sub['actor-id'],
-                $sub['key-id'],
-                'fedi-e2ee:v1/api/totp/enroll',
-                'TOTP-Enroll',
-            );
-        } catch (ProtocolException $ex) {
-            return $this->error($ex->getMessage(), 400);
+            $key = $this->webfinger()->getPublicKey($sub['actor-id']);
+            if (!(new HttpSignature())->verifyBody($key, $request)) {
+                return $this->error('Invalid operator HTTP signature', 401);
+            }
+        } catch (Throwable) {
+            return $this->error('Invalid operator HTTP signature', 401);
         }
+        return $this->withTotpLock(function () use ($body, $sub, $request) {
+            try {
+                $domain = $this->validateTotpRequest(
+                    $body,
+                    $sub['actor-id'],
+                    $sub['key-id'],
+                    'fedi-e2ee:v1/api/totp/enroll',
+                    'TOTP-Enroll',
+                );
+            } catch (ProtocolException $ex) {
+                return $this->error($ex->getMessage(), 400);
+            }
 
-        $hpke = $this->config()->getHPKE();
-        $decryptedSecret = (new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/enroll'))->open(
-            $hpke->getDecapsKey(),
-            $hpke->getEncapsKey(),
-            Base32::decode($sub['totp-secret']),
-        );
+            $hpke = $this->config()->getHPKE();
+            try {
+                $decryptedSecret = (new HPKEAdapter($hpke->cs))->open(
+                    $hpke->getDecapsKey(),
+                    $hpke->getEncapsKey(),
+                    $sub['totp-secret'],
+                );
+            } catch (Throwable) {
+                return $this->totpError($request, $domain, 'Invalid encrypted TOTP secret', 406);
+            }
+            if (strlen($decryptedSecret) !== 32) {
+                return $this->totpError($request, $domain, 'Expected a 256-bit TOTP secret', 406);
+            }
 
-        $tsCurrent = self::verifyTOTP($decryptedSecret, $sub['otp-current']);
-        $tsPrevious = self::verifyTOTP($decryptedSecret, $sub['otp-previous']);
-        if (is_null($tsCurrent) || is_null($tsPrevious)) {
-            return $this->error('Invalid TOTP codes', 406);
-        }
-        if ($tsCurrent <= $tsPrevious) {
-            return $this->error('TOTP codes must be increasing', 406);
-        }
+            $tsCurrent = self::verifyTOTP($decryptedSecret, $sub['otp-current'], time: $this->config()->now());
+            $tsPrevious = self::verifyTOTP($decryptedSecret, $sub['otp-previous'], time: $this->config()->now());
+            if (is_null($tsCurrent)) {
+                return $this->totpError($request, $domain, 'Invalid TOTP codes', 406);
+            }
+            if (is_null($tsPrevious)) {
+                return $this->totpError($request, $domain, 'Invalid TOTP codes', 406);
+            }
+            if ($tsCurrent !== $tsPrevious + 1) {
+                return $this->totpError($request, $domain, 'TOTP codes must be increasing', 406);
+            }
 
-        if ($this->totpTable->getSecretByDomain($domain)) {
-            return $this->error('TOTP already enabled', 409);
-        }
+            if ($this->totpTable->getSecretByDomain($domain)) {
+                return $this->error('TOTP already enabled', 409);
+            }
 
-        $this->totpTable->saveSecret($domain, $decryptedSecret, $tsCurrent);
+            $this->totpTable->saveSecret($domain, $decryptedSecret, $tsCurrent);
 
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/totp/enroll',
-            'success' => true,
-            'time' => (string) (new DateTime())->getTimestamp(),
-        ]);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/totp/enroll',
+                'success' => true,
+                'time' => (string) (new DateTime())->getTimestamp(),
+            ]);
+        });
     }
 
     #[Override]

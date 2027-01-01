@@ -28,25 +28,26 @@ Namespace: `FediE2EE\PKDServer\Tables`
 
 ### Methods
 
-#### [`getCipher`](../../../src/Tables/ActivityStreamQueue.php#L15-L23)
+#### [`getCipher`](../../../src/Tables/ActivityStreamQueue.php#L18-L26)
 
 Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
 **Attributes:** `#[Override]`
 
-#### [`getNextPrimaryKey`](../../../src/Tables/ActivityStreamQueue.php#L31-L38)
+#### [`getNextPrimaryKey`](../../../src/Tables/ActivityStreamQueue.php#L34-L41)
 
 Returns `int`
 
-#### [`insert`](../../../src/Tables/ActivityStreamQueue.php#L43-L61)
+#### [`insert`](../../../src/Tables/ActivityStreamQueue.php#L48-L72)
 
-Returns `int`
+Returns `?int`
 
 **Parameters:**
 
 - `$as`: `FediE2EE\PKDServer\ActivityPub\ActivityStream`
+- `$identifiers`: `array` = []
 
-**Throws:** `ActivityPubException`
+**Throws:** `ActivityPubException`, `JsonException`
 
 ---
 
@@ -60,17 +61,17 @@ Returns `int`
 
 ### Methods
 
-#### [`getCipher`](../../../src/Tables/Actors.php#L34-L47)
+#### [`getCipher`](../../../src/Tables/Actors.php#L35-L48)
 
 Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
 **Attributes:** `#[Override]`
 
-#### [`getNextPrimaryKey`](../../../src/Tables/Actors.php#L72-L79)
+#### [`getNextPrimaryKey`](../../../src/Tables/Actors.php#L73-L80)
 
 Returns `int`
 
-#### [`getActorByID`](../../../src/Tables/Actors.php#L93-L127)
+#### [`getActorByID`](../../../src/Tables/Actors.php#L93-L118)
 
 **API** · Returns `FediE2EE\PKDServer\Tables\Records\Actor`
 
@@ -80,9 +81,9 @@ When you already have a database ID, just fetch the object.
 
 - `$actorID`: `int`
 
-**Throws:** `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `InvalidCiphertextException`, `SodiumException`, `TableException`
+**Throws:** `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `InvalidCiphertextException`, `SodiumException`
 
-#### [`getCounts`](../../../src/Tables/Actors.php#L133-L147)
+#### [`getCounts`](../../../src/Tables/Actors.php#L124-L138)
 
 Returns `array`
 
@@ -90,7 +91,7 @@ Returns `array`
 
 - `$actorID`: `int`
 
-#### [`searchForActor`](../../../src/Tables/Actors.php#L163-L199)
+#### [`searchForActor`](../../../src/Tables/Actors.php#L154-L183)
 
 **API** · Returns `?FediE2EE\PKDServer\Tables\Records\Actor`
 
@@ -104,7 +105,7 @@ from the database based on that value. May return NULL, which indicates no recor
 
 **Throws:** `ArrayKeyException`, `BlindIndexNotFoundException`, `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `InvalidCiphertextException`, `SodiumException`
 
-#### [`createActor`](../../../src/Tables/Actors.php#L209-L229)
+#### [`createActor`](../../../src/Tables/Actors.php#L193-L213)
 
 Returns `int`
 
@@ -116,7 +117,7 @@ Returns `int`
 
 **Throws:** `ArrayKeyException`, `CipherSweetException`, `CryptoOperationException`, `ProtocolException`, `SodiumException`, `TableException`
 
-#### [`clearCacheForActor`](../../../src/Tables/Actors.php#L234-L240)
+#### [`clearCacheForActor`](../../../src/Tables/Actors.php#L218-L224)
 
 Returns `void`
 
@@ -140,13 +141,13 @@ Returns `void`
 
 ### Methods
 
-#### [`getCipher`](../../../src/Tables/AuxData.php#L59-L70)
+#### [`getCipher`](../../../src/Tables/AuxData.php#L63-L74)
 
 Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
 **Attributes:** `#[Override]`
 
-#### [`getAuxDataForActor`](../../../src/Tables/AuxData.php#L91-L117)
+#### [`getAuxDataForActor`](../../../src/Tables/AuxData.php#L95-L123)
 
 Returns `array`
 
@@ -156,7 +157,7 @@ Returns `array`
 
 **Throws:** `DateMalformedStringException`
 
-#### [`getAuxDataById`](../../../src/Tables/AuxData.php#L130-L177)
+#### [`getAuxDataById`](../../../src/Tables/AuxData.php#L136-L188)
 
 **API** · Returns `array`
 
@@ -167,7 +168,7 @@ Returns `array`
 
 **Throws:** `CipherSweetException`, `CryptoOperationException`, `DateMalformedStringException`, `InvalidCiphertextException`, `JsonException`, `SodiumException`
 
-#### [`addAuxData`](../../../src/Tables/AuxData.php#L189-L196)
+#### [`addAuxData`](../../../src/Tables/AuxData.php#L200-L208)
 
 Returns `bool`
 
@@ -178,7 +179,7 @@ Returns `bool`
 
 **Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeAuxData`](../../../src/Tables/AuxData.php#L315-L323)
+#### [`revokeAuxData`](../../../src/Tables/AuxData.php#L336-L344)
 
 Returns `bool`
 
@@ -189,7 +190,23 @@ Returns `bool`
 
 **Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`getAuxDataId`](../../../src/Tables/AuxData.php#L13-L23)
+#### [`normalizeAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L21-L39)
+
+static · Returns `?string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`wireAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L41-L44)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L72-L83)
 
 static · Returns `string`
 
@@ -198,7 +215,7 @@ static · Returns `string`
 - `$auxDataType`: `string`
 - `$data`: `string`
 
-#### [`assertAllArrayKeysExist`](../../../src/Tables/AuxData.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -213,7 +230,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Tables/AuxData.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -226,7 +243,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Tables/AuxData.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -241,7 +258,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Tables/AuxData.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -257,7 +274,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Tables/AuxData.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -269,7 +286,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Tables/AuxData.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -281,7 +298,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Tables/AuxData.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -293,7 +310,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Tables/AuxData.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -303,7 +320,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Tables/AuxData.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -313,7 +330,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Tables/AuxData.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -357,7 +374,7 @@ Return the witness data (including public key) for a given origin
 
 **Throws:** `TableException`
 
-#### [`addWitnessCosignature`](../../../src/Tables/MerkleState.php#L112-L160)
+#### [`addWitnessCosignature`](../../../src/Tables/MerkleState.php#L117-L179)
 
 **API** · Returns `bool`
 
@@ -367,17 +384,17 @@ Return the witness data (including public key) for a given origin
 - `$merkleRoot`: `string`
 - `$cosignature`: `string`
 
-**Throws:** `CryptoException`, `DependencyException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `InputException`, `JsonException`, `MLDSAInternalException`, `NotImplementedException`, `ProtocolException`, `SodiumException`, `TableException`, `Throwable`
 
-#### [`getCosignatures`](../../../src/Tables/MerkleState.php#L165-L183)
+#### [`getCosignatures`](../../../src/Tables/MerkleState.php#L184-L201)
 
 Returns `array`
 
 **Parameters:**
 
-- `$leafId`: `int`
+- `$leafId`: `?int`
 
-#### [`countCosignatures`](../../../src/Tables/MerkleState.php#L185-L195)
+#### [`countCosignatures`](../../../src/Tables/MerkleState.php#L203-L213)
 
 Returns `int`
 
@@ -385,13 +402,13 @@ Returns `int`
 
 - `$leafId`: `int`
 
-#### [`getLatestRoot`](../../../src/Tables/MerkleState.php#L203-L212)
+#### [`getLatestRoot`](../../../src/Tables/MerkleState.php#L221-L230)
 
 **API** · Returns `string`
 
 **Throws:** `DependencyException`, `SodiumException`
 
-#### [`insertLeaf`](../../../src/Tables/MerkleState.php#L231-L305)
+#### [`insertLeaf`](../../../src/Tables/MerkleState.php#L257-L283)
 
 **API** · Returns `bool`
 
@@ -405,7 +422,7 @@ Insert leaf with retry logic for deadlocks
 
 **Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `RandomException`, `SodiumException`
 
-#### [`getLeafByRoot`](../../../src/Tables/MerkleState.php#L338-L354)
+#### [`getLeafByRoot`](../../../src/Tables/MerkleState.php#L288-L301)
 
 **API** · Returns `?FediE2EE\PKDServer\Tables\Records\MerkleLeaf`
 
@@ -413,7 +430,7 @@ Insert leaf with retry logic for deadlocks
 
 - `$root`: `string`
 
-#### [`getLeafByID`](../../../src/Tables/MerkleState.php#L359-L375)
+#### [`getLeafByID`](../../../src/Tables/MerkleState.php#L306-L319)
 
 **API** · Returns `?FediE2EE\PKDServer\Tables\Records\MerkleLeaf`
 
@@ -421,7 +438,7 @@ Insert leaf with retry logic for deadlocks
 
 - `$primaryKey`: `int`
 
-#### [`getHashesSince`](../../../src/Tables/MerkleState.php#L415-L459)
+#### [`getHashesSince`](../../../src/Tables/MerkleState.php#L359-L366)
 
 **API** · Returns `array`
 
@@ -431,7 +448,54 @@ Insert leaf with retry logic for deadlocks
 - `$limit`: `int`
 - `$offset`: `int` = 0
 
-**Throws:** `BundleException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `InvalidArgumentException`, `JsonException`, `SodiumException`
+**Throws:** `BaseJsonException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `InputException`, `JsonException`, `NotImplementedException`, `SodiumException`, `TableException`
+
+#### [`historyCursor`](../../../src/Tables/MerkleState.php#L371-L381)
+
+Returns `?int`
+
+**Parameters:**
+
+- `$root`: `string`
+
+**Throws:** `DependencyException`
+
+#### [`getHashesAfter`](../../../src/Tables/MerkleState.php#L396-L426)
+
+Returns `array`
+
+**Parameters:**
+
+- `$oldRootID`: `int`
+- `$limit`: `int`
+- `$offset`: `int` = 0
+
+**Throws:** `BaseJsonException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `HPKEException`, `InputException`, `JsonException`, `NotImplementedException`, `SodiumException`, `TableException`
+
+#### [`lockPosition`](../../../src/Tables/MerkleState.php#L441-L451)
+
+Returns `void`
+
+Internal processing for insertLeaf() above.
+
+**Throws:** `BaseJsonException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `InputException`, `JsonException`, `NotImplementedException`, `PDOException`, `SodiumException`
+
+#### [`proof`](../../../src/Tables/MerkleState.php#L535-L542)
+
+Returns `array`
+
+**Parameters:**
+
+- `$recordRoot`: `string`
+- `$tree`: `FediE2EE\PKD\Crypto\Merkle\IncrementalTree`
+
+**Throws:** `CryptoException`, `SodiumException`, `TableException`
+
+#### [`tree`](../../../src/Tables/MerkleState.php#L553-L566)
+
+Returns `FediE2EE\PKD\Crypto\Merkle\IncrementalTree`
+
+**Throws:** `CryptoException`, `DependencyException`, `InputException`, `JsonException`, `SodiumException`, `TableException`
 
 ---
 
@@ -445,17 +509,17 @@ Insert leaf with retry logic for deadlocks
 
 ### Methods
 
-#### [`getCipher`](../../../src/Tables/Peers.php#L37-L40)
+#### [`getCipher`](../../../src/Tables/Peers.php#L44-L47)
 
 Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
 **Attributes:** `#[Override]`
 
-#### [`getNextPeerId`](../../../src/Tables/Peers.php#L48-L55)
+#### [`getNextPeerId`](../../../src/Tables/Peers.php#L55-L62)
 
 Returns `int`
 
-#### [`create`](../../../src/Tables/Peers.php#L63-L96)
+#### [`create`](../../../src/Tables/Peers.php#L70-L103)
 
 **API** · Returns `FediE2EE\PKDServer\Tables\Records\Peer`
 
@@ -469,7 +533,7 @@ Returns `int`
 
 **Throws:** `TableException`, `RandomException`
 
-#### [`getPeerByUniqueId`](../../../src/Tables/Peers.php#L106-L117)
+#### [`getPeerByUniqueId`](../../../src/Tables/Peers.php#L113-L124)
 
 **API** · Returns `FediE2EE\PKDServer\Tables\Records\Peer`
 
@@ -479,7 +543,28 @@ Returns `int`
 
 **Throws:** `CryptoException`, `DateMalformedStringException`, `SodiumException`, `TableException`
 
-#### [`getPeer`](../../../src/Tables/Peers.php#L125-L137)
+#### [`getPeerByLogUrl`](../../../src/Tables/Peers.php#L132-L149)
+
+Returns `FediE2EE\PKDServer\Tables\Records\Peer`
+
+**Parameters:**
+
+- `$url`: `string`
+
+**Throws:** `CryptoException`, `DateMalformedStringException`, `SodiumException`, `TableException`
+
+#### [`assertCurrentCheckpointKey`](../../../src/Tables/Peers.php#L154-L177)
+
+Returns `void`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$signer`: `FediE2EE\PKD\Crypto\PublicKey`
+
+**Throws:** `ProtocolException`
+
+#### [`getPeer`](../../../src/Tables/Peers.php#L179-L191)
 
 Returns `FediE2EE\PKDServer\Tables\Records\Peer`
 
@@ -487,15 +572,13 @@ Returns `FediE2EE\PKDServer\Tables\Records\Peer`
 
 - `$hostname`: `string`
 
-**Throws:** `CryptoException`, `DateMalformedStringException`, `SodiumException`, `TableException`
-
-#### [`listAll`](../../../src/Tables/Peers.php#L179-L188)
+#### [`listAll`](../../../src/Tables/Peers.php#L233-L242)
 
 **API** · Returns `array`
 
 **Throws:** `CryptoException`, `DateMalformedStringException`, `SodiumException`
 
-#### [`listReplicatingPeers`](../../../src/Tables/Peers.php#L199-L208)
+#### [`listReplicatingPeers`](../../../src/Tables/Peers.php#L253-L262)
 
 Returns `array`
 
@@ -503,7 +586,7 @@ Lists which peers we replicate.
 
 **Throws:** `CryptoException`, `DateMalformedStringException`, `SodiumException`
 
-#### [`save`](../../../src/Tables/Peers.php#L214-L223)
+#### [`save`](../../../src/Tables/Peers.php#L268-L277)
 
 Returns `bool`
 
@@ -513,13 +596,13 @@ Returns `bool`
 
 **Throws:** `JsonException`, `TableException`
 
-#### [`getRewrapCandidates`](../../../src/Tables/Peers.php#L232-L250)
+#### [`getRewrapCandidates`](../../../src/Tables/Peers.php#L286-L304)
 
 Returns `array`
 
 **Throws:** `CryptoException`, `DateMalformedStringException`, `SodiumException`
 
-#### [`rewrapKeyMap`](../../../src/Tables/Peers.php#L257-L304)
+#### [`rewrapKeyMap`](../../../src/Tables/Peers.php#L311-L358)
 
 Returns `void`
 
@@ -545,19 +628,19 @@ Returns `void`
 
 ### Methods
 
-#### [`getCipher`](../../../src/Tables/PublicKeys.php#L75-L89)
+#### [`getCipher`](../../../src/Tables/PublicKeys.php#L87-L101)
 
 Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
 **Attributes:** `#[Override]`
 
-#### [`generateKeyID`](../../../src/Tables/PublicKeys.php#L94-L97)
+#### [`generateKeyID`](../../../src/Tables/PublicKeys.php#L106-L109)
 
 Returns `string`
 
 **Throws:** `RandomException`
 
-#### [`lookup`](../../../src/Tables/PublicKeys.php#L126-L174)
+#### [`lookup`](../../../src/Tables/PublicKeys.php#L138-L188)
 
 Returns `array`
 
@@ -568,7 +651,7 @@ Returns `array`
 
 **Throws:** `BaseJsonException`, `CipherSweetException`, `CryptoOperationException`, `DateMalformedStringException`, `InvalidCiphertextException`, `SodiumException`
 
-#### [`getRecord`](../../../src/Tables/PublicKeys.php#L189-L222)
+#### [`getRecord`](../../../src/Tables/PublicKeys.php#L203-L236)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -578,7 +661,7 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
 **Throws:** `CacheException`, `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `DependencyException`, `InvalidCiphertextException`, `SodiumException`, `TableException`
 
-#### [`getPublicKeysFor`](../../../src/Tables/PublicKeys.php#L239-L305)
+#### [`getPublicKeysFor`](../../../src/Tables/PublicKeys.php#L253-L320)
 
 Returns `array`
 
@@ -589,11 +672,11 @@ Returns `array`
 
 **Throws:** `ArrayKeyException`, `BaseJsonException`, `BlindIndexNotFoundException`, `CacheException`, `CipherSweetException`, `CryptoException`, `CryptoOperationException`, `DateMalformedStringException`, `DependencyException`, `InvalidCiphertextException`, `SodiumException`, `TableException`
 
-#### [`getNextPrimaryKey`](../../../src/Tables/PublicKeys.php#L307-L314)
+#### [`getNextPrimaryKey`](../../../src/Tables/PublicKeys.php#L322-L329)
 
 Returns `int`
 
-#### [`addKey`](../../../src/Tables/PublicKeys.php#L412-L420)
+#### [`addKey`](../../../src/Tables/PublicKeys.php#L428-L436)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -602,9 +685,9 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
 - `$outerActor`: `string`
 
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKey`](../../../src/Tables/PublicKeys.php#L432-L440)
+#### [`revokeKey`](../../../src/Tables/PublicKeys.php#L454-L462)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 
@@ -613,30 +696,19 @@ Returns `FediE2EE\PKDServer\Tables\Records\ActorKey`
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
 - `$outerActor`: `string`
 
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L452-L460)
-
-Returns `bool`
-
-**Parameters:**
-
-- `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
-
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
-
-#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L472-L480)
+#### [`revokeKeyThirdParty`](../../../src/Tables/PublicKeys.php#L481-L505)
 
 Returns `bool`
 
 **Parameters:**
 
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
-- `$outerActor`: `string`
 
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `DuplicateRevocation`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`burnDown`](../../../src/Tables/PublicKeys.php#L850-L859)
+#### [`moveIdentity`](../../../src/Tables/PublicKeys.php#L523-L531)
 
 Returns `bool`
 
@@ -645,20 +717,9 @@ Returns `bool`
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
 - `$outerActor`: `string`
 
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`fireproof`](../../../src/Tables/PublicKeys.php#L962-L970)
-
-Returns `bool`
-
-**Parameters:**
-
-- `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
-- `$outerActor`: `string`
-
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
-
-#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1045-L1053)
+#### [`burnDown`](../../../src/Tables/PublicKeys.php#L889-L897)
 
 Returns `bool`
 
@@ -667,9 +728,31 @@ Returns `bool`
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
 - `$outerActor`: `string`
 
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1128-L1136)
+#### [`fireproof`](../../../src/Tables/PublicKeys.php#L1005-L1013)
+
+Returns `bool`
+
+**Parameters:**
+
+- `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
+- `$outerActor`: `string`
+
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+
+#### [`undoFireproof`](../../../src/Tables/PublicKeys.php#L1093-L1101)
+
+Returns `bool`
+
+**Parameters:**
+
+- `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
+- `$outerActor`: `string`
+
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+
+#### [`checkpoint`](../../../src/Tables/PublicKeys.php#L1181-L1189)
 
 Returns `bool`
 
@@ -677,9 +760,9 @@ Returns `bool`
 
 - `$payload`: `FediE2EE\PKDServer\Protocol\Payload`
 
-**Throws:** `ConcurrentException`, `CryptoException`, `DependencyException`, `NotImplementedException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
+**Throws:** `BaseJsonException`, `BundleException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `HPKEException`, `InputException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `ProtocolException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`jsonDecode`](../../../src/Tables/PublicKeys.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -689,7 +772,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Tables/PublicKeys.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -699,7 +782,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Tables/PublicKeys.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -709,7 +792,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`verifyTOTP`](../../../src/Tables/PublicKeys.php#L51-L65)
+#### [`verifyTOTP`](../../../src/Traits/TOTPTrait.php#L57-L73)
 
 static · Returns `?int`
 
@@ -718,8 +801,9 @@ static · Returns `?int`
 - `$secret`: `string`
 - `$otp`: `string`
 - `$windows`: `int` = 2
+- `$time`: `?int` = null
 
-#### [`generateTOTP`](../../../src/Tables/PublicKeys.php#L67-L83)
+#### [`generateTOTP`](../../../src/Traits/TOTPTrait.php#L103-L119)
 
 static · Returns `string`
 
@@ -728,7 +812,7 @@ static · Returns `string`
 - `$secret`: `string`
 - `$time`: `?int` = null
 
-#### [`ord`](../../../src/Tables/PublicKeys.php#L88-L92)
+#### [`ord`](../../../src/Traits/TOTPTrait.php#L124-L128)
 
 static · Returns `int`
 
@@ -738,7 +822,7 @@ Avoid cache-timing leaks in ord() by using unpack()
 
 - `$chr`: `string`
 
-#### [`throwIfTimeOutsideWindow`](../../../src/Tables/PublicKeys.php#L157-L166)
+#### [`throwIfTimeOutsideWindow`](../../../src/Traits/TOTPTrait.php#L182-L191)
 
 Returns `void`
 
@@ -748,7 +832,7 @@ Returns `void`
 
 **Throws:** `DependencyException`, `ProtocolException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Tables/PublicKeys.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -763,7 +847,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Tables/PublicKeys.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -776,7 +860,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Tables/PublicKeys.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -791,7 +875,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Tables/PublicKeys.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -807,7 +891,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Tables/PublicKeys.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -819,7 +903,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Tables/PublicKeys.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -831,7 +915,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Tables/PublicKeys.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -843,7 +927,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Tables/PublicKeys.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -853,7 +937,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Tables/PublicKeys.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -863,7 +947,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Tables/PublicKeys.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -997,13 +1081,13 @@ Returns `array`
 
 ### Methods
 
-#### [`getCipher`](../../../src/Tables/ReplicaHistory.php#L21-L24)
+#### [`getCipher`](../../../src/Tables/ReplicaHistory.php#L42-L45)
 
 Returns `FediE2EE\PKDServer\Dependency\WrappedEncryptedRow`
 
 **Attributes:** `#[Override]`
 
-#### [`createLeaf`](../../../src/Tables/ReplicaHistory.php#L35-L51)
+#### [`createLeaf`](../../../src/Tables/ReplicaHistory.php#L58-L74)
 
 Returns `FediE2EE\PKDServer\Tables\Records\ReplicaLeaf`
 
@@ -1013,7 +1097,9 @@ Returns `FediE2EE\PKDServer\Tables\Records\ReplicaLeaf`
 - `$cosignature`: `string`
 - `$proof`: `FediE2EE\PKD\Crypto\Merkle\InclusionProof`
 
-#### [`save`](../../../src/Tables/ReplicaHistory.php#L57-L65)
+**Throws:** `DateMalformedStringException`
+
+#### [`save`](../../../src/Tables/ReplicaHistory.php#L80-L83)
 
 Returns `void`
 
@@ -1022,9 +1108,66 @@ Returns `void`
 - `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
 - `$leaf`: `FediE2EE\PKDServer\Tables\Records\ReplicaLeaf`
 
-**Throws:** `JsonException`, `TableException`
+**Throws:** `BaseJsonException`, `TableException`
 
-#### [`getHistory`](../../../src/Tables/ReplicaHistory.php#L71-L84)
+#### [`saveRow`](../../../src/Tables/ReplicaHistory.php#L91-L98)
+
+Returns `void`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$params`: `array`
+
+**Throws:** `TableException`
+
+#### [`witnesses`](../../../src/Tables/ReplicaHistory.php#L104-L113)
+
+Returns `array`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$root`: `string`
+
+**Throws:** `TableException`
+
+#### [`saveWitness`](../../../src/Tables/ReplicaHistory.php#L123-L140)
+
+Returns `void`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$origin`: `string`
+- `$key`: `FediE2EE\PKD\Crypto\PublicKey`
+- `$token`: `string`
+
+**Throws:** `CryptoException`, `JsonException`, `MLDSAInternalException`, `NotImplementedException`, `SodiumException`, `TableException`
+
+#### [`record`](../../../src/Tables/ReplicaHistory.php#L149-L160)
+
+Returns `array`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$root`: `string`
+
+**Throws:** `DateMalformedStringException`, `SodiumException`, `TableException`
+
+#### [`evidence`](../../../src/Tables/ReplicaHistory.php#L171-L184)
+
+Returns `array`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$root`: `string`
+
+**Throws:** `CryptoException`, `DateMalformedStringException`, `JsonException`, `SodiumException`, `TableException`
+
+#### [`getHistory`](../../../src/Tables/ReplicaHistory.php#L192-L205)
 
 Returns `array`
 
@@ -1034,9 +1177,9 @@ Returns `array`
 - `$limit`: `int` = 100
 - `$offset`: `int` = 0
 
-**Throws:** `JsonException`
+**Throws:** `DateMalformedStringException`, `SodiumException`
 
-#### [`getHistorySince`](../../../src/Tables/ReplicaHistory.php#L90-L110)
+#### [`getHistorySince`](../../../src/Tables/ReplicaHistory.php#L214-L236)
 
 Returns `array`
 
@@ -1047,7 +1190,7 @@ Returns `array`
 - `$limit`: `int` = 100
 - `$offset`: `int` = 0
 
-**Throws:** `JsonException`
+**Throws:** `DateMalformedStringException`, `DependencyException`, `SodiumException`
 
 ---
 

@@ -9,7 +9,9 @@ Namespace: `FediE2EE\PKDServer\Exceptions`
 - [CacheException](#cacheexception) - class
 - [ConcurrentException](#concurrentexception) - class
 - [DependencyException](#dependencyexception) - class
+- [DuplicateRevocation](#duplicaterevocation) - class
 - [FetchException](#fetchexception) - class
+- [InvalidTotpException](#invalidtotpexception) - class
 - [NetTraitException](#nettraitexception) - class
 - [ProtocolException](#protocolexception) - class
 - [RateLimitException](#ratelimitexception) - class
@@ -78,6 +80,18 @@ Namespace: `FediE2EE\PKDServer\Exceptions`
 
 ---
 
+## DuplicateRevocation
+
+**class** `FediE2EE\PKDServer\Exceptions\DuplicateRevocation`
+
+**File:** [`src/Exceptions/DuplicateRevocation.php`](../../../src/Exceptions/DuplicateRevocation.php)
+
+**Extends:** `FediE2EE\PKDServer\Exceptions\BaseException`
+
+**Implements:** `Stringable`, `Throwable`
+
+---
+
 ## FetchException
 
 **class** `FediE2EE\PKDServer\Exceptions\FetchException`
@@ -87,6 +101,35 @@ Namespace: `FediE2EE\PKDServer\Exceptions`
 **Extends:** `FediE2EE\PKDServer\Exceptions\BaseException`
 
 **Implements:** `Stringable`, `Throwable`
+
+---
+
+## InvalidTotpException
+
+**class** `FediE2EE\PKDServer\Exceptions\InvalidTotpException`
+
+**File:** [`src/Exceptions/InvalidTotpException.php`](../../../src/Exceptions/InvalidTotpException.php)
+
+**Extends:** `FediE2EE\PKDServer\Exceptions\ProtocolException`
+
+**Implements:** `Throwable`, `Stringable`
+
+### Properties
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `$domain` | `string` | (readonly)  |
+
+### Methods
+
+#### [`__construct`](../../../src/Exceptions/InvalidTotpException.php#L7-L10)
+
+Returns `void`
+
+**Parameters:**
+
+- `$message`: `string`
+- `$domain`: `string`
 
 ---
 

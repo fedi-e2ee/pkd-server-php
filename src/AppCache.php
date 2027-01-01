@@ -179,13 +179,15 @@ class AppCache implements CacheInterface
     public function deleteMultiple(iterable $keys): bool
     {
         if (!is_null($this->redis)) {
-            $arrayKeys = (array) $keys;
-            $this->redis->del(...$arrayKeys);
+            $arrayKeys = iterator_to_array($keys, false);
+            if ($arrayKeys !== []) {
+                $this->redis->del(...$arrayKeys);
+            }
             return true;
         }
         foreach ($keys as $key) {
             if (array_key_exists($key, self::$inMemoryCache[$this->namespace])) {
-                unset(self::$inMemoryCache[$key]);
+                unset(self::$inMemoryCache[$this->namespace][$key]);
             }
         }
         return true;

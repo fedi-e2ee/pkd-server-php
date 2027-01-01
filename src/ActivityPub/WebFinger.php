@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\ActivityPub;
 
+use CurlHandle;
 use FediE2EE\PKD\Crypto\{
     Exceptions\CryptoException,
     Exceptions\NetworkException,
@@ -26,6 +27,7 @@ use Psr\SimpleCache\InvalidArgumentException;
 use SodiumException;
 use function array_key_exists,
     explode,
+    filter_var,
     is_array,
     is_null,
     is_object,
@@ -73,7 +75,7 @@ class WebFinger
                 'verify' => $this->fetch->getLatestBundle(
                     true,
                     !defined('IS_TESTING')
-                )
+                )->getFilePath()
             ]);
         }
         $this->http = $client;
@@ -116,13 +118,65 @@ class WebFinger
      */
     protected function lookup(string $identifier): string
     {
-        if (str_starts_with($identifier, 'https://')) {
-            return $this->lookupUrl($identifier);
+        if (str_starts_with($identifier, 'http://') || str_starts_with($identifier, 'https://')) {
+            if (!filter_var($identifier, FILTER_VALIDATE_URL)) {
+                throw new NetworkException('Invalid actor URL');
+            }
+            if (!parse_url($identifier, PHP_URL_HOST)) {
+                throw new NetworkException('Invalid actor URL');
+            }
+            if (str_starts_with($identifier, 'http://')) {
+                return 'https://' . substr($identifier, 7);
+            }
+            return $identifier;
         }
         if (str_starts_with($identifier, '@')) {
             $identifier = substr($identifier, 1);
         }
         return $this->lookupUsername($identifier);
+    }
+
+    /**
+     * @throws NetworkException
+     * @psalm-taint-escape ssrf
+     *
+     * @throws NetworkException
+     */
+    private static function httpsUrl(string $url): string
+    {
+        if (!str_starts_with($url, 'https://')) {
+            throw new NetworkException('Expected an HTTPS URL');
+        }
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            throw new NetworkException('Invalid HTTPS URL');
+        }
+        $parts = parse_url($url);
+        if (!isset($parts['host'])) {
+            throw new NetworkException('Missing HTTPS host');
+        }
+        if (isset($parts['user'])) {
+            throw new NetworkException('Unexpected credentials in HTTPS URL');
+        }
+        return $url;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function requestOptions(): array
+    {
+        return [
+            'allow_redirects' => false,
+            'proxy' => '',
+            'curl' => [
+                CURLOPT_PREREQFUNCTION => static function (CurlHandle $handle, string $address): int {
+                    if (!filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) {
+                        return CURL_PREREQFUNC_ABORT;
+                    }
+                    return CURL_PREREQFUNC_OK;
+                },
+            ],
+        ];
     }
 
     /**
@@ -134,9 +188,18 @@ class WebFinger
      */
     public function fetch(string $identifier): array
     {
-        [, $host] = explode('@', ltrim($identifier, '@'));
-        $url = "https://{$host}/.well-known/webfinger?resource=acct:{$identifier}";
-        $response = $this->http->get($url);
+        $account = ltrim($identifier, '@');
+        $parts = explode('@', $account, 2);
+        if (empty($parts[0])) {
+            throw new NetworkException('Missing WebFinger username');
+        }
+        $host = $parts[1] ?? '';
+        if (!filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+            throw new NetworkException('Invalid WebFinger host');
+        }
+        $username = rawurlencode($parts[0]);
+        $url = "https://{$host}/.well-known/webfinger?resource=acct:{$username}@{$host}";
+        $response = $this->http->get(self::httpsUrl($url), self::requestOptions());
         if ($response->getStatusCode() !== 200) {
             throw new NetworkException('Could not connect to ' . $host);
         }
@@ -158,7 +221,7 @@ class WebFinger
             throw new NetworkException('Could not lookup ' . $identifier);
         }
         foreach ($jrd['links'] as $link) {
-            if ($link['rel'] === 'self') {
+            if ($link['rel'] === 'self' && ($link['type'] ?? '') === 'application/activity+json') {
                 return $link['href'];
             }
         }
@@ -171,7 +234,7 @@ class WebFinger
      */
     protected function lookupUrl(string $url): string
     {
-        $response = $this->http->get($url);
+        $response = $this->http->get(self::httpsUrl($url), self::requestOptions());
         if ($response->getStatusCode() !== 200) {
             throw new NetworkException('Could not connect to ' . $url);
         }
@@ -196,18 +259,22 @@ class WebFinger
     {
         $url = $this->inboxCache->cache($actorUrl, function () use ($actorUrl) {
             $canonicalUrl = $this->canonicalize($actorUrl);
-            $raw = $this->http->get($canonicalUrl, ['headers' => ['Accept' => 'application/activity+json']]);
+            $options = self::requestOptions();
+            $options['headers'] = ['Accept' => 'application/activity+json'];
+            $raw = $this->http->get(self::httpsUrl($canonicalUrl), $options);
             $decoded = json_decode($raw->getBody()->getContents());
-            if (!is_object($decoded) || !property_exists($decoded, 'inbox')) {
+            if (!is_object($decoded)) {
                 throw new NetworkException('Could not decode ' . $canonicalUrl);
             }
-            /** @var string */
+            if (!is_string($decoded->inbox ?? null)) {
+                throw new NetworkException('Could not decode ' . $canonicalUrl);
+            }
             return $decoded->inbox;
         });
         if (!$url) {
             throw new CacheException('Could not retrieve ' . $actorUrl);
         }
-        return $url;
+        return self::httpsUrl($url);
     }
 
     /**
@@ -219,42 +286,13 @@ class WebFinger
     public function getPublicKey(string $actorUrl): PublicKey
     {
         $publicKey = $this->pkCache->cache($actorUrl, function () use ($actorUrl) {
-            $parsed = parse_url($actorUrl);
-            if ($parsed === false || !isset($parsed['host']) || !isset($parsed['path'])) {
-                throw new FetchException("Invalid actor URL: {$actorUrl}");
+            if (!str_starts_with($actorUrl, 'https://')) {
+                throw new FetchException('Expected a canonical HTTPS Actor ID');
             }
-            $host = $parsed['host'];
-            $path = $parsed['path'];
-            $username = $this->trimUsername($path);
-
-            try {
-                $url = "https://{$host}/.well-known/webfinger?resource=acct:{$username}@{$host}";
-                $response = $this->http->get($url);
-            } catch (GuzzleException $e) {
-                throw new FetchException("Could not fetch WebFinger data for {$actorUrl}", 0, $e);
+            if (!filter_var($actorUrl, FILTER_VALIDATE_URL)) {
+                throw new FetchException('Expected a canonical HTTPS Actor ID');
             }
-            if ($response->getStatusCode() !== 200) {
-                throw new FetchException("Could not fetch WebFinger data for {$actorUrl}");
-            }
-            $jrd = json_decode($response->getBody()->getContents(), true);
-            if (!is_array($jrd)) {
-                throw new FetchException("Could not parse WebFinger data for {$actorUrl}");
-            }
-            foreach ($jrd['links'] as $link) {
-                if (!array_key_exists('rel', $link)) {
-                    continue;
-                }
-                if (!array_key_exists('type', $link)) {
-                    continue;
-                }
-                if (!array_key_exists('href', $link)) {
-                    continue;
-                }
-                if ($link['rel'] === 'self' && $link['type'] === 'application/activity+json') {
-                    return $this->getPublicKeyFromActivityPub($link['href'])->toString();
-                }
-            }
-            throw new FetchException("No valid self href found for {$actorUrl}");
+            return $this->getPublicKeyFromActivityPub($actorUrl)->toString();
         });
         if (!$publicKey) {
             throw new FetchException("Could not fetch public key for {$actorUrl}");
@@ -274,8 +312,8 @@ class WebFinger
     protected function getPublicKeyFromActivityPub(string $actorUrl): PublicKey
     {
         try {
-            $response = $this->http->get($actorUrl);
-        } catch (GuzzleException $e) {
+            $response = $this->http->get(self::httpsUrl($actorUrl), self::requestOptions());
+        } catch (GuzzleException|NetworkException $e) {
             throw new FetchException("Could not fetch ActivityPub data for {$actorUrl}", 0, $e);
         }
         if ($response->getStatusCode() !== 200) {
@@ -286,11 +324,17 @@ class WebFinger
             throw new FetchException("Could not parse ActivityPub data for {$actorUrl}");
         }
 
+        if (($actor->id ?? null) !== $actorUrl) {
+            throw new FetchException('Actor document ID mismatch');
+        }
         // Prefer FEP-521a over the incumbent publicKey approach:
         if (property_exists($actor, 'assertionMethod')) {
             if (is_array($actor->assertionMethod)) {
                 /** @var object{type: string, id: string, controller: string, publicKeyMultibase: string} $assertionMethod */
                 foreach ($actor->assertionMethod as $assertionMethod) {
+                    if (($assertionMethod->controller ?? null) !== $actorUrl) {
+                        continue;
+                    }
                     try {
                         return PublicKey::fromMultibase($assertionMethod->publicKeyMultibase);
                     } catch (CryptoException) {
@@ -301,7 +345,13 @@ class WebFinger
         }
 
         // Fallback to the actor's publicKey object, which we hope isn't RSA:
-        if (!isset($actor->publicKey) || !isset($actor->publicKey->publicKeyPem)) {
+        if (!isset($actor->publicKey)) {
+            throw new FetchException("Could not find public key for {$actorUrl}");
+        }
+        if (($actor->publicKey->owner ?? null) !== $actorUrl) {
+            throw new FetchException("Could not find public key for {$actorUrl}");
+        }
+        if (!isset($actor->publicKey->publicKeyPem)) {
             throw new FetchException("Could not find public key for {$actorUrl}");
         }
 

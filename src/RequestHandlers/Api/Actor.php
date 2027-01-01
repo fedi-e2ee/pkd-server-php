@@ -2,30 +2,22 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException
-};
+use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
 use FediE2EE\PKDServer\{
-    Exceptions\CacheException,
-    Exceptions\DependencyException,
-    Exceptions\TableException,
     Interfaces\HttpCacheInterface,
     Meta\Route,
     Redirect,
-    Traits\HttpCacheTrait
+    Tables\Actors,
+    Traits\HttpCacheTrait,
+    Traits\SnapshotTrait
 };
-use FediE2EE\PKDServer\Tables\Actors;
+use FediE2EE\PKDServer\Exceptions\{
+    CacheException,
+    DependencyException,
+    TableException
+};
+use JsonException as BaseJsonException;
 use Override;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use Psr\SimpleCache\InvalidArgumentException;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
@@ -34,11 +26,11 @@ use Psr\Http\Server\RequestHandlerInterface;
 use SodiumException;
 use Throwable;
 use TypeError;
-use function is_null;
 
 class Actor implements RequestHandlerInterface, HttpCacheInterface
 {
     use HttpCacheTrait;
+    use SnapshotTrait;
 
     protected Actors $actorsTable;
 
@@ -65,15 +57,8 @@ class Actor implements RequestHandlerInterface, HttpCacheInterface
     /**
      * @api
      *
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
+     * @throws BaseJsonException
      * @throws DependencyException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
      * @throws NotImplementedException
      * @throws SodiumException
      * @throws TableException
@@ -95,28 +80,22 @@ class Actor implements RequestHandlerInterface, HttpCacheInterface
             return $this->error('A WebFinger error occurred: ' . $ex->getMessage());
         }
 
-        // Cache actor lookup and counts
-        $response = $this->getCache()->cacheJson(
-            $actorID,
-            function () use ($actorID) {
-                $actor = $this->actorsTable->searchForActor($actorID);
-                if (is_null($actor)) {
-                    return null;
-                }
-                $counts = $this->actorsTable->getCounts($actor->getPrimaryKey());
-                return [
-                    '!pkd-context' => 'fedi-e2ee:v1/api/actor/info',
-                    'actor-id' => $actorID,
-                    'count-aux' => $counts['count-aux'],
-                    'count-keys' => $counts['count-keys'],
-                ];
+        return $this->snapshot(function () use ($actorID) {
+            $actor = $this->actorsTable->searchForActor($actorID);
+            if ($actor === null) {
+                return $this->error('Actor not found', 404);
             }
-        );
-
-        if (is_null($response)) {
-            return $this->error('Actor not found', 404);
-        }
-
-        return $this->json($response);
+            $root = $this->merkleStateTable()->getLatestRoot();
+            $counts = $this->getCache()->cacheJson(
+                $root . ':' . $actorID,
+                fn () => $this->actorsTable->getCounts($actor->getPrimaryKey())
+            );
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/actor/info',
+                'actor-id' => $actorID,
+                'count-aux' => $counts['count-aux'],
+                'count-keys' => $counts['count-keys'],
+            ]);
+        });
     }
 }

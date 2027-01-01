@@ -45,10 +45,14 @@ use ParagonIE\CipherSweet\Exception\{
     CryptoOperationException,
     InvalidCiphertextException
 };
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
 use SodiumException;
-use function hash_equals, is_null, is_string, json_decode;
+use function is_null, is_string, json_decode;
 
 class AuxData extends Table
 {
@@ -98,6 +102,7 @@ class AuxData extends Table
                 ad.auxdata,
                 ad.auxdataid,
                 ad.wrap_auxdata,
+                mli.root AS recordroot,
                 mli.created AS inserttime
             FROM pkd_actors_auxdata ad
             LEFT JOIN pkd_merkle_leaves mli ON mli.merkleleafid = ad.insertleaf
@@ -108,7 +113,8 @@ class AuxData extends Table
         foreach ($query as $row) {
             $insertTime = new DateTimeImmutable((string) $row['inserttime'])->getTimestamp();
             $results[] = [
-                'aux-id' => $row['auxdataid'],
+                'record-root' => $row['recordroot'],
+                'aux-id' => self::wireAuxDataId($row['auxdataid']),
                 'aux-type' => $row['auxdatatype'],
                 'created' => (string) $insertTime,
             ];
@@ -129,6 +135,10 @@ class AuxData extends Table
      */
     public function getAuxDataById(int $actorId, string $auxId): array
     {
+        $storageId = self::normalizeAuxDataId($auxId);
+        if (is_null($storageId)) {
+            return [];
+        }
         $row = $this->db->row(
             "SELECT
                 ad.actorauxdataid,
@@ -148,17 +158,18 @@ class AuxData extends Table
             WHERE
                 ad.actorid = ? AND ad.auxdataid = ? AND ad.trusted",
             $actorId,
-            $auxId
+            $storageId
         );
         if (!$row) {
             return [];
         }
+        $row = self::assertArray($row);
         $decrypted = $this->getCipher()->decryptRow(self::rowToStringArray($row));
         $insertTime = (string) new DateTimeImmutable(
             self::decryptedString($decrypted, 'inserttime')
         )->getTimestamp();
-        $revokeTime = is_string($decrypted['revoketime'])
-            ? (string) new DateTimeImmutable($decrypted['revoketime'])->getTimestamp()
+        $revokeTime = is_string($row['revoketime'])
+            ? (string) new DateTimeImmutable($row['revoketime'])->getTimestamp()
             : null;
         $inclusionProof = null;
         if (is_string($decrypted['inclusionproof'])) {
@@ -172,7 +183,7 @@ class AuxData extends Table
             'inclusion-proof' => $inclusionProof,
             'merkle-root' => $decrypted['insertmerkleroot'],
             'revoked' => $revokeTime,
-            'revoke-root' => $decrypted['revokemerkleroot'],
+            'revoke-root' => $row['revokemerkleroot'],
         ];
     }
 
@@ -191,7 +202,8 @@ class AuxData extends Table
         return $this->protocolMethod(
             $payload,
             'AddAuxData',
-            fn (MerkleLeaf $leaf, Payload $payload) => $this->addAuxDataCallback($leaf, $payload, $outerActor)
+            fn (MerkleLeaf $leaf, Payload $payload) =>
+                $this->addAuxDataCallback($leaf, $payload, $outerActor)
         );
     }
 
@@ -212,9 +224,12 @@ class AuxData extends Table
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
+     * @throws RandomException
      * @throws SodiumException
      * @throws TableException
      */
@@ -228,7 +243,6 @@ class AuxData extends Table
         $rawJson = $payload->rawJson;
         $decoded = json_decode($rawJson, true);
 
-        $this->assertRecentMerkleRoot($decoded['recent-merkle-root']);
 
         $decrypted = $payload->decrypt($decoded['recent-merkle-root']);
         if (!($decrypted instanceof AddAuxData)) {
@@ -280,7 +294,14 @@ class AuxData extends Table
         $encryptor = $this->getCipher();
         $maxId = (int) $this->db->cell("SELECT MAX(actorauxdataid) FROM pkd_actors_auxdata");
         $nextId = $maxId + 1;
-        $auxDataId = self::getAuxDataId($type, $data);
+        $auxDataId = self::resolveAuxDataId($actionData);
+        if ($this->db->exists(
+            'SELECT 1 FROM pkd_actors_auxdata WHERE actorid = ? AND auxdataid = ? AND trusted',
+            $actor->getPrimaryKey(),
+            $auxDataId
+        )) {
+            throw new ProtocolException('Auxiliary data already active');
+        }
         $plaintextRow = $encryptor->wrapBeforeEncrypt(
             [
                 'actorauxdataid' => $nextId,
@@ -338,9 +359,12 @@ class AuxData extends Table
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
+     * @throws RandomException
      * @throws SodiumException
      * @throws TableException
      */
@@ -353,8 +377,6 @@ class AuxData extends Table
 
         $rawJson = $payload->rawJson;
         $decoded = json_decode($rawJson, true);
-
-        $this->assertRecentMerkleRoot($decoded['recent-merkle-root']);
 
         $decrypted = $payload->decrypt($decoded['recent-merkle-root']);
         if (!($decrypted instanceof RevokeAuxData)) {
@@ -390,41 +412,16 @@ class AuxData extends Table
             throw new ProtocolException('Invalid signature');
         }
 
-        $bidx = $this->getCipher()->getBlindIndex(
-            'auxdata_idx',
-            ['auxdata' => $actionData['aux-data']]
-        );
-
-        $toRevoke = $this->db->run(
-            "SELECT actorauxdataid, auxdata, wrap_auxdata
-                FROM pkd_actors_auxdata
-                WHERE actorid = ? AND auxdatatype = ? AND auxdata_idx = ? AND trusted",
-            $actor->getPrimaryKey(),
-            $actionData['aux-type'],
-            self::blindIndexValue($bidx)
-        );
-
-        if (empty($toRevoke)) {
-            // Nothing to revoke.
-            return false;
-        }
-
-        $revoked = false;
-        foreach ($toRevoke as $row) {
-            $rowArray = self::rowToStringArray($row);
-            $decrypted = $this->getCipher()->decryptRow($rowArray);
-            if (hash_equals($actionData['aux-data'], self::decryptedString($decrypted, 'auxdata'))) {
-                $this->db->update(
-                    'pkd_actors_auxdata',
-                    [
-                        'trusted' => false,
-                        'revokeleaf' => $leaf->getPrimaryKey(),
-                    ],
-                    ['actorauxdataid' => $rowArray['actorauxdataid']]
-                );
-                $revoked = true;
-            }
-        }
-        return $revoked;
+        $id = self::resolveAuxDataId($actionData);
+        return $this->db->update(
+            'pkd_actors_auxdata',
+            ['trusted' => false, 'revokeleaf' => $leaf->getPrimaryKey()],
+            [
+                'actorid' => $actor->getPrimaryKey(),
+                'auxdatatype' => $actionData['aux-type'],
+                'auxdataid' => $id,
+                'trusted' => true
+            ]
+        ) > 0;
     }
 }

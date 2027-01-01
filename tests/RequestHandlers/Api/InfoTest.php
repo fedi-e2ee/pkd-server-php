@@ -2,36 +2,34 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
-use FediE2EE\PKDServer\AppCache;
-use FediE2EE\PKDServer\Exceptions\DependencyException;
-use FediE2EE\PKDServer\Meta\Params;
-use FediE2EE\PKDServer\RequestHandlers\Api\Info;
-use FediE2EE\PKDServer\ServerConfig;
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
+use FediE2EE\PKDServer\{
+    AppCache,
+    Meta\Params,
+    Protocol\Payload,
+    RequestHandlers\Api\Info,
+    ServerConfig,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
-use FediE2EE\PKDServer\Traits\ConfigTrait;
-use JsonException;
 use PHPUnit\Framework\TestCase;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(Info::class)]
 #[UsesClass(AppCache::class)]
 #[UsesClass(Params::class)]
 #[UsesClass(ServerConfig::class)]
+#[UsesClass(Payload::class)]
 class InfoTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -56,7 +54,7 @@ class InfoTest extends TestCase
         // Verify values
         $this->assertLessThanOrEqual(time(), (int) $decoded['current-time']);
         $this->assertIsNumeric($decoded['current-time']);
-        $this->assertSame($config->getSigningKeys()->publicKey->toString(), $decoded['public-key']);
+        $this->assertSame(Payload::wireKey($config->getSigningKeys()->publicKey), $decoded['public-key']);
         $this->assertSame('fedi-e2ee:v1/api/info', $decoded['!pkd-context']);
         $params = $config->getParams();
         $expectedActor = $params->actorUsername . '@' . $params->hostname;

@@ -3,8 +3,10 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Config;
 
 use FediE2EE\PKDServer\RateLimit\DefaultRateLimiting;
-use FediE2EE\PKDServer\RateLimit\Storage\Filesystem;
-use FediE2EE\PKDServer\RateLimit\Storage\Redis;
+use FediE2EE\PKDServer\RateLimit\Storage\{
+    Filesystem,
+    Redis
+};
 use FediE2EE\PKDServer\ServerConfig;
 
 /* Defer to local config (if applicable) */
@@ -22,9 +24,11 @@ if (!file_exists(__DIR__ . '/rate-limiting-cache.key')) {
 $cacheKey = sodium_hex2bin(file_get_contents(__DIR__ . '/rate-limiting-cache.key'));
 
 // Use Redis if we can, fallback to the filesystem otherwise
-$storage = !is_null($GLOBALS['pkdConfig']->getRedis())
-    ? new Redis($redisClient, $cacheKey)
-    : new Filesystem(dirname(__DIR__) . '/tmp/rate-limiting');
+if (is_null($redisClient)) {
+    $storage = new Filesystem(dirname(__DIR__) . '/tmp/rate-limiting', $cacheKey);
+} else {
+    $storage = new Redis($redisClient, $cacheKey);
+}
 
 return new DefaultRateLimiting(
     storage: $storage,

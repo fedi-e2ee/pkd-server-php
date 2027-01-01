@@ -6,9 +6,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     BundleException,
     CryptoException,
     HttpSignatureException,
-    JsonException,
-    NotImplementedException,
-    ParserException
+    NotImplementedException
 };
 use FediE2EE\PKDServer\Exceptions\{
     ActivityPubException,
@@ -16,11 +14,15 @@ use FediE2EE\PKDServer\Exceptions\{
     ConcurrentException,
     DependencyException,
     FetchException,
+    InvalidTotpException,
     ProtocolException,
     TableException
 };
 use DateMalformedStringException;
+use FediE2EE\PKD\Crypto\HttpSignature;
+use FediE2EE\PKD\Crypto\Protocol\CanonicalJson;
 use FediE2EE\PKDServer\{
+    Interfaces\LimitingHandlerInterface,
     Meta\Route,
     Protocol
 };
@@ -32,6 +34,10 @@ use JsonException as BaseJsonException;
 use Override;
 use ParagonIE\Certainty\Exception\CertaintyException;
 use ParagonIE\HPKE\HPKEException;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
 use Psr\Http\Message\{
@@ -41,7 +47,7 @@ use Psr\Http\Message\{
 use Psr\Http\Server\RequestHandlerInterface;
 use SodiumException;
 
-class BurnDown implements RequestHandlerInterface
+class BurnDown implements RequestHandlerInterface, LimitingHandlerInterface
 {
     use ActivityStreamsTrait;
     use ReqTrait;
@@ -58,7 +64,6 @@ class BurnDown implements RequestHandlerInterface
 
     /**
      * @throws BaseJsonException
-     * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
      * @throws ConcurrentException
@@ -67,9 +72,9 @@ class BurnDown implements RequestHandlerInterface
      * @throws DependencyException
      * @throws HPKEException
      * @throws InvalidArgumentException
-     * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws RandomException
      * @throws SodiumException
      * @throws TableException
@@ -82,26 +87,45 @@ class BurnDown implements RequestHandlerInterface
             return $this->error('BurnDown is not enabled');
         }
         try {
-            $as = $this->getVerifiedStream($request);
-            // We set $isActivityPub to false here because this payload is sent over HTTP.
-            // This is important because BurnDown MUST NOT be sent over ActivityPub.
-            /** @var array{action: string, result: bool, latest-root: string} $result */
-            $result = $this->protocol->process($as, false);
+            $wrapper = CanonicalJson::object((string) $request->getBody());
+            if (($wrapper->{'!pkd-context'} ?? '') !== 'fedi-e2ee:v1-plaintext-message') {
+                return $this->error('Expected a plaintext reset wrapper');
+            }
+            if (!is_string($wrapper->actor ?? null)) {
+                return $this->error('Expected a plaintext reset wrapper');
+            }
+            if (!is_string($wrapper->message ?? null)) {
+                return $this->error('Expected a plaintext reset wrapper');
+            }
+            if (!$request->hasHeader('Signature') || !$request->hasHeader('Signature-Input')) {
+                return $this->error('Invalid operator HTTP signature', 401);
+            }
+            $key = $this->webfinger()->getPublicKey($wrapper->actor);
+            if (!(new HttpSignature())->verifyBody($key, $request)) {
+                return $this->error('Invalid operator HTTP signature', 401);
+            }
+            $status = $this->protocol->burnDown($wrapper->message, $wrapper->actor);
             return $this->json([
                 '!pkd-context' => 'fedi-e2ee:v1/api/burndown',
                 'time' => $this->time(),
-                'status' => $result['result'],
+                'status' => $status,
             ]);
-        } catch (FetchException|HttpSignatureException|ActivityPubException|ProtocolException $e) {
+        } catch (FetchException|HttpSignatureException) {
+            return $this->error('Invalid operator HTTP signature', 401);
+        } catch (InvalidTotpException $ex) {
+            return $this->totpError($request, $ex->domain, $ex->getMessage());
+        } catch (ActivityPubException|ProtocolException|BundleException|CryptoException $e) {
             $this->config()->getLogger()->error(
                 $e->getMessage(),
                 $e->getTrace(),
             );
-            return $this->json([
-                '!pkd-context' => 'fedi-e2ee:v1/api/burndown',
-                'time' => $this->time(),
-                'status' => false,
-            ], 400);
+            return $this->error('Invalid BurnDown request');
         }
+    }
+
+    #[Override]
+    public function getEnabledRateLimits(): array
+    {
+        return ['ip', 'actor', 'domain'];
     }
 }

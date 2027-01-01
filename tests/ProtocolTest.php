@@ -4,7 +4,15 @@ namespace FediE2EE\PKDServer\Tests;
 
 use DateMalformedStringException;
 use DateTimeImmutable;
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
+use DateTimeInterface;
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    Merkle\IncrementalTree,
+    Protocol\Handler,
+    Revocation,
+    SecretKey,
+    SymmetricKey
+};
 use FediE2EE\PKD\Crypto\Exceptions\{
     BundleException,
     CryptoException,
@@ -14,35 +22,35 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     NotImplementedException,
     ParserException
 };
-use FediE2EE\PKD\Crypto\Protocol\{
-    Actions\AddAuxData,
-    Actions\AddKey,
-    Actions\BurnDown,
-    Actions\Checkpoint,
-    Actions\Fireproof,
-    Actions\MoveIdentity,
-    Actions\RevokeAuxData,
-    Actions\RevokeKey,
-    Actions\UndoFireproof,
-    Handler
+use FediE2EE\PKD\Crypto\Protocol\Actions\{
+    AddAuxData,
+    AddKey,
+    BurnDown,
+    Checkpoint,
+    Fireproof,
+    MoveIdentity,
+    RevokeAuxData,
+    RevokeKey,
+    UndoFireproof
 };
-use GuzzleHttp\Exception\GuzzleException;
-use GuzzleHttp\Exception\ServerException;
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
-use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
-use FediE2EE\PKD\Crypto\{
-    Merkle\IncrementalTree,
-    Revocation,
-    SecretKey,
-    SymmetricKey
+use FediE2EE\PKDServer\{
+    AppCache,
+    Math,
+    Meta\Params,
+    Protocol,
+    Scheduled\Witness,
+    ServerConfig,
+    Table,
+    TableCache
 };
-use FediE2EE\PKDServer\Traits\{
-    ConfigTrait,
-    TOTPTrait
+use FediE2EE\PKDServer\ActivityPub\{
+    ActivityStream,
+    WebFinger
+};
+use FediE2EE\PKDServer\Dependency\{
+    InjectConfigStrategy,
+    SigningKeys,
+    WrappedEncryptedRow
 };
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
@@ -51,20 +59,16 @@ use FediE2EE\PKDServer\Exceptions\{
     ProtocolException,
     TableException
 };
-use FediE2EE\PKDServer\ActivityPub\WebFinger;
-use FediE2EE\PKDServer\Dependency\WrappedEncryptedRow;
-use FediE2EE\PKDServer\{
-    AppCache,
-    Math,
-    Protocol,
-    Protocol\RewrapConfig,
-    ServerConfig,
-    Table,
-    TableCache
-};
 use FediE2EE\PKDServer\Protocol\{
     KeyWrapping,
     Payload,
+    ReplayState,
+    RewrapConfig
+};
+use FediE2EE\PKDServer\RequestHandlers\Api\{
+    History,
+    HistorySince,
+    Info
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -72,13 +76,27 @@ use FediE2EE\PKDServer\Tables\{
     MerkleState,
     Peers,
     PublicKeys,
-    Records\Actor as ActorRecord,
-    Records\ActorKey,
-    Records\MerkleLeaf,
-    Records\Peer,
+    ReplicaHistory,
     TOTP
 };
+use FediE2EE\PKDServer\Tables\Records\{
+    Actor as ActorRecord,
+    ActorKey,
+    MerkleLeaf,
+    Peer,
+    ReplicaLeaf
+};
+use FediE2EE\PKDServer\Traits\{
+    ConfigTrait,
+    SnapshotTrait,
+    TOTPTrait
+};
+use GuzzleHttp\Exception\{
+    GuzzleException,
+    ServerException
+};
 use JsonException as BaseJsonException;
+use ParagonIE\Certainty\Exception\CertaintyException;
 use ParagonIE\CipherSweet\Exception\{
     ArrayKeyException,
     BlindIndexNotFoundException,
@@ -86,14 +104,24 @@ use ParagonIE\CipherSweet\Exception\{
     CryptoOperationException,
     InvalidCiphertextException
 };
-use ParagonIE\HPKE\HPKEException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use FediE2EE\PKDServer\ActivityPub\ActivityStream;
-use PHPUnit\Framework\{
-    Attributes\CoversClass,
-    Attributes\UsesClass,
-    TestCase
+use ParagonIE\HPKE\{
+    HPKEException,
+    KEM\PQKEM\EncapsKey
 };
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
+use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\{
+    CoversClass,
+    TestWith,
+    UsesClass,
+    UsesTrait
+};
+use Psr\SimpleCache\InvalidArgumentException;
+use Random\RandomException;
 use SodiumException;
 use Throwable;
 
@@ -119,6 +147,16 @@ use Throwable;
 #[UsesClass(WebFinger::class)]
 #[UsesClass(WrappedEncryptedRow::class)]
 #[UsesClass(Math::class)]
+#[UsesClass(History::class)]
+#[UsesClass(HistorySince::class)]
+#[UsesClass(Info::class)]
+#[UsesClass(InjectConfigStrategy::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(ReplayState::class)]
+#[UsesClass(ReplicaHistory::class)]
+#[UsesClass(ReplicaLeaf::class)]
+#[UsesClass(SigningKeys::class)]
+#[UsesTrait(SnapshotTrait::class)]
 class ProtocolTest extends TestCase
 {
     use ConfigTrait;
@@ -162,7 +200,7 @@ class ProtocolTest extends TestCase
         $ed25519Key = SecretKey::generate('ed25519');
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $addKey = new AddKey($canonical, $ed25519Key->getPublicKey());
         $akm = (new AttributeKeyMap())
@@ -203,8 +241,8 @@ class ProtocolTest extends TestCase
             'rewrap' => json_encode($rewrapConfig),
             'incrementaltreestate' => Base64UrlSafe::encodeUnpadded($tree->toJson()),
             'latestroot' => '',
-            'created' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
-            'modified' => (new DateTimeImmutable())->format(DateTimeImmutable::ATOM),
+            'created' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
+            'modified' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
         ]);
     }
 
@@ -222,20 +260,28 @@ class ProtocolTest extends TestCase
     }
 
     /**
+     * @throws ArrayKeyException
      * @throws BaseJsonException
+     * @throws BlindIndexNotFoundException
+     * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
      * @throws CipherSweetException
+     * @throws ConcurrentException
      * @throws CryptoException
      * @throws CryptoOperationException
      * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -254,10 +300,14 @@ class ProtocolTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = $this->recentRoot($merkleState);
         $this->assertMatchesRegularExpression('#^pkd-mr-v1:[A-Za-z0-9-_]+$#', $latestRoot1);
 
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 1. First AddKey (self-signed)
@@ -270,7 +320,7 @@ class ProtocolTest extends TestCase
 
         $encryptedForServer1 = $handler->hpkeEncrypt(
             $bundle1,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $this->assertNotInTransaction();
@@ -294,7 +344,7 @@ class ProtocolTest extends TestCase
 
         $encryptedForServer2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
 
@@ -325,7 +375,7 @@ class ProtocolTest extends TestCase
 
         $encryptedForServer3 = $handler->hpkeEncrypt(
             $bundle3,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
 
@@ -357,8 +407,10 @@ class ProtocolTest extends TestCase
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -389,9 +441,13 @@ class ProtocolTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = $this->recentRoot($merkleState);
 
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 1. AddKey (self-signed)
@@ -404,7 +460,7 @@ class ProtocolTest extends TestCase
 
         $encryptedForServer1 = $handler->hpkeEncrypt(
             $bundle1,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $this->assertNotInTransaction();
@@ -426,7 +482,7 @@ class ProtocolTest extends TestCase
         $bundle2 = $handler->handle($encryptedMsg2, $keypair, $akm2, $latestRoot2);
         $encryptedForServer2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $this->assertNotInTransaction();
@@ -447,7 +503,7 @@ class ProtocolTest extends TestCase
 
         $encryptedForServer3 = $handler->hpkeEncrypt(
             $bundle3,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs,
         );
         $this->assertNotInTransaction();
@@ -461,20 +517,28 @@ class ProtocolTest extends TestCase
     }
 
     /**
+     * @throws ArrayKeyException
      * @throws BaseJsonException
+     * @throws BlindIndexNotFoundException
+     * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
      * @throws CipherSweetException
+     * @throws ConcurrentException
      * @throws CryptoException
      * @throws CryptoOperationException
      * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -494,10 +558,14 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 1. AddKey for actor
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = $this->recentRoot($merkleState);
         $addKey1 = new AddKey($canonActor, $actorKey->getPublicKey());
         $akm1 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -506,7 +574,7 @@ class ProtocolTest extends TestCase
         $bundle1 = $handler->handle($encryptedMsg1, $actorKey, $akm1, $latestRoot1);
         $encryptedForServer1 = $handler->hpkeEncrypt(
             $bundle1,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -523,7 +591,7 @@ class ProtocolTest extends TestCase
         $bundle2 = $handler->handle($encryptedMsg2, $operatorKey, $akm2, $latestRoot2);
         $encryptedForServer2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -557,15 +625,22 @@ class ProtocolTest extends TestCase
     }
 
     /**
+     * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
+     * @throws ConcurrentException
      * @throws CryptoException
+     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws InvalidArgumentException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -585,10 +660,14 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 1. AddKey for actor
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = $this->recentRoot($merkleState);
         $addKey1 = new AddKey($canonActor, $actorKey->getPublicKey());
         $akm1 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -597,7 +676,7 @@ class ProtocolTest extends TestCase
         $bundle1 = $handler->handle($encryptedMsg1, $actorKey, $akm1, $latestRoot1);
         $encryptedForServer1 = $handler->hpkeEncrypt(
             $bundle1,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -615,7 +694,7 @@ class ProtocolTest extends TestCase
         $bundle2 = $handler->handle($encryptedMsg2, $operatorKey, $akm2, $latestRoot2);
         $encryptedForServer2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -632,7 +711,7 @@ class ProtocolTest extends TestCase
         $bundle3 = $handler->handle($encryptedMsg3, $actorKey, $akm3, $latestRoot3);
         $encryptedForServer3 = $handler->hpkeEncrypt(
             $bundle3,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -653,7 +732,7 @@ class ProtocolTest extends TestCase
         $bundle4 = $handler->handle($burnDown, $operatorKey, $akm4, $latestRoot5);
         $encryptedForServer4 = $handler->hpkeEncrypt(
             $bundle4,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -669,15 +748,26 @@ class ProtocolTest extends TestCase
     }
 
     /**
+     * @throws ArrayKeyException
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
+     * @throws CipherSweetException
+     * @throws ConcurrentException
      * @throws CryptoException
+     * @throws CryptoOperationException
+     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws InvalidArgumentException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -697,10 +787,14 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 1. AddKey for actor
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = $this->recentRoot($merkleState);
         $addKey1 = new AddKey($canonicalActor, $actorKey->getPublicKey());
         $akm1 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -709,7 +803,7 @@ class ProtocolTest extends TestCase
         $bundle1 = $handler->handle($encryptedMsg1, $actorKey, $akm1, $latestRoot1);
         $encryptedForServer1 = $handler->hpkeEncrypt(
             $bundle1,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -728,7 +822,7 @@ class ProtocolTest extends TestCase
         $bundle2 = $handler->handle($encryptedMsg2, $operatorKey, $akm2, $latestRoot2);
         $encryptedForServer2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -746,7 +840,7 @@ class ProtocolTest extends TestCase
         $bundle3 = $handler->handle($encryptedMsg3, $actorKey, $akm3, $latestRoot3, $actorKeyId);
         $encryptedForServer3 = $handler->hpkeEncrypt(
             $bundle3,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -800,21 +894,32 @@ class ProtocolTest extends TestCase
     }
 
     /**
+     * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
+     * @throws ConcurrentException
      * @throws CryptoException
+     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws InvalidArgumentException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
      * @throws TableException
      */
-    public function testAddAuxData(): void
+    #[TestWith(['test', null])]
+    #[TestWith(['test', '9-2UxeVS6FFgi8tmS7YXo_aNNBHx847UZe8PR0sRC0Q'])]
+    #[TestWith([null, '9-2UxeVS6FFgi8tmS7YXo_aNNBHx847UZe8PR0sRC0Q'])]
+    #[TestWith([null, '67wzjrpfklufcyelzntexnqxup3i2nar6hzy5vdf54huosyrbnca'])]
+    public function testAddAuxData(?string $data, ?string $id): void
     {
         $this->clearOldTransaction($this->config);
         $this->truncateTables();
@@ -825,10 +930,14 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // 1. AddKey for actor
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = $this->recentRoot($merkleState);
         $addKey1 = new AddKey($canonEve, $actorKey->getPublicKey());
         $akm1 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -837,7 +946,7 @@ class ProtocolTest extends TestCase
         $bundle1 = $handler->handle($encryptedMsg1, $actorKey, $akm1, $latestRoot1);
         $encryptedForServer1 = $handler->hpkeEncrypt(
             $bundle1,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -850,13 +959,12 @@ class ProtocolTest extends TestCase
         $addAuxData = new AddAuxData($canonEve, 'test', 'test');
         $akm2 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
         $encryptedMsg2 = $addAuxData->encrypt($akm2, $latestRoot2);
         $bundle2 = $handler->handle($encryptedMsg2, $actorKey, $akm2, $latestRoot2);
         $encryptedForServer2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -868,16 +976,17 @@ class ProtocolTest extends TestCase
 
         // 3. RevokeAuxData
         $latestRoot4 = $merkleState->getLatestRoot();
-        $revokeAuxData = new RevokeAuxData($canonEve, 'test', 'test');
+        $revokeAuxData = new RevokeAuxData($canonEve, 'test', $data, $id);
         $akm3 = new AttributeKeyMap()
-            ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
-            ->addKey('aux-data', SymmetricKey::generate());
+            ->addKey('actor', SymmetricKey::generate());
+        if ($data !== null) {
+            $akm3->addKey('aux-data', SymmetricKey::generate());
+        }
         $encryptedMsg3 = $revokeAuxData->encrypt($akm3, $latestRoot3);
         $bundle3 = $handler->handle($encryptedMsg3, $actorKey, $akm3, $latestRoot4);
         $encryptedForServer3 = $handler->hpkeEncrypt(
             $bundle3,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -885,84 +994,157 @@ class ProtocolTest extends TestCase
         $this->assertTrue($result);
         $latestRoot5 = $merkleState->getLatestRoot();
         $this->assertKeyRewrapped($latestRoot5, 'Key should be rewrapped after revokeAuxData');
+
+        $replay = new ReplayState(
+            $this->config,
+            $this->config->getSigningKeys()->publicKey,
+            $this->config->getParams()->logUrl
+        );
+        foreach ($merkleState->getHashesAfter(0, 3) as $row) {
+            $replay->append($row);
+        }
+        $this->assertSame($latestRoot5, $replay->tree->getEncodedRoot());
+        $this->assertSame([], $replay->actor($canonEve)['aux']);
         $this->ensureMerkleStateUnlocked();
         $this->assertNotInTransaction();
     }
 
     /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CacheException
+     * @throws CertaintyException
+     * @throws ConcurrentException
      * @throws CryptoException
+     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
+     * @throws RandomException
      * @throws SodiumException
      * @throws TableException
+     * @throws \ReflectionException
      */
     public function testCheckpoint(): void
     {
         $this->clearOldTransaction($this->config);
         $this->truncateTables();
-        $this->addTestPeer();
         $directory = 'example.net';
         $directoryKey = SecretKey::generate();
+        $peer = $this->table('Peers')->create($directoryKey->getPublicKey(), $directory);
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $serverHpke = $this->config->getHPKE();
         $handler = new Handler();
 
-        // 1. Checkpoint
         $latestRoot1 = $merkleState->getLatestRoot();
         $checkpoint = new Checkpoint(
             'https://' . $directory,
             $latestRoot1,
             $directoryKey->getPublicKey(),
-            'https://' . 'example.com',
+            $this->config->getParams()->logUrl,
             $latestRoot1
         );
 
-        $hpke = $this->config->getHPKE();
-        $this->table('Peers')->create(
-            $this->config->getSigningKeys()->publicKey,
-            'localhost',
-            false,
-            true, // replicate
-            RewrapConfig::from($hpke->cs, $hpke->encapsKey)
-        );
+        $extraKey = SymmetricKey::generate();
+        $extraKeys = new AttributeKeyMap();
+        $extraKeys->addKey('test', $extraKey);
+        $bundle = $handler->handle($checkpoint, $directoryKey, new AttributeKeyMap(), $latestRoot1);
+        // Add the unexpected key on the wire so the server receives the invalid checkpoint.
+        $invalid = json_decode($bundle->toString());
+        $invalid->{'symmetric-keys'} = [
+            'test' => Base64UrlSafe::encodeUnpadded($extraKey->getBytes()),
+        ];
+        $message = json_encode($invalid, JSON_THROW_ON_ERROR);
+        try {
+            $this->protocol->checkpoint($message);
+            self::fail('A plaintext checkpoint cannot contain attribute keys');
+        } catch (InputException $e) {
+            $this->assertSame('Unexpected attribute key for Checkpoint', $e->getMessage());
+        } catch (ProtocolException $e) {
+            $this->assertStringContainsString('Unexpected encryption key', $e->getMessage());
+        }
+        $this->assertSame($latestRoot1, $merkleState->getLatestRoot());
 
-        $akm = new AttributeKeyMap();
-        $akm->addKey('test', SymmetricKey::generate());
-
-        $bundle = $handler->handle($checkpoint, $directoryKey, $akm, $latestRoot1);
         $this->assertNotInTransaction();
+        $this->mockCheckpointInfo($this->config, $directoryKey);
         $result = $this->protocol->checkpoint($bundle->toString());
         $this->assertTrue($result);
         $this->assertNotInTransaction();
         $this->ensureMerkleStateUnlocked();
 
-        // Verify that the key was rewrapped in the database
-        $latestRoot2 = $merkleState->getLatestRoot();
-        $this->assertKeyRewrapped($latestRoot2, 'Key should be rewrapped after checkpoint');
+        $root = $merkleState->getLatestRoot();
+        $row = $merkleState->getHashesSince($latestRoot1, 1)[0];
+        $this->assertSame('Checkpoint', $row['message']['action']);
+        $this->assertNull($row['rewrapped-keys']);
+
+        // A checkpoint saved by the earlier implementation may contain unrelated wrapped keys.
+        $this->config->getDb()->update('pkd_merkle_leaves', [
+            'wrappedkeys' => (new KeyWrapping($this->config))->hpkeWrapSymmetricKeys($extraKeys),
+        ], ['root' => $root]);
+        $this->assertSame($row, $merkleState->getHashesSince($latestRoot1, 1)[0]);
+
+        // The sender can witness the recipient without creating a peer record for itself.
+        $recipient = $this->config->getParams()->logUrl;
+        $source = $this->table('Peers')->create($this->config->getSigningKeys()->publicKey, $recipient, replicate: true);
+        $sender = (new ServerConfig(new Params(hostname: $directory)))
+            ->withDatabase($this->config->getDb())
+            ->withCipherSweet($this->config->getCipherSweet())
+            ->withSigningKeys(new SigningKeys($directoryKey, $directoryKey->getPublicKey()));
+        $this->config->getDb()->delete('pkd_peers', ['peerid' => $peer->getPrimaryKey()]);
+        $http = $this->getMockClient([
+            $this->dispatchRequest($this->makeGetRequest('/api/history')),
+            $this->dispatchRequest($this->makeGetRequest('/api/history/since/' . rawurlencode($latestRoot1))),
+        ]);
+        $witness = new Witness($sender, $http);
+        $witness->run();
+        $saved = $this->table('Peers')->getPeerByUniqueId($source->uniqueId);
+        $this->assertSame($root, $saved->latestRoot);
+
+        // Both the replica and the original log retain the validated binding after rotation.
+        $rotated = SecretKey::generate();
+        $sender->withSigningKeys(new SigningKeys($rotated, $rotated->getPublicKey()));
+        $this->assertSame($root, $witness->replay($saved)->tree->getEncodedRoot());
+        $this->table('Peers')->create($rotated->getPublicKey(), $directory);
+        $replay = new ReplayState(
+            $this->config,
+            $this->config->getSigningKeys()->publicKey,
+            $this->config->getParams()->logUrl
+        );
+        $replay->append($row);
+        $this->assertSame($root, $replay->tree->getEncodedRoot());
     }
 
     /**
+     * @throws ArrayKeyException
      * @throws BaseJsonException
+     * @throws BlindIndexNotFoundException
+     * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
      * @throws CipherSweetException
+     * @throws ConcurrentException
      * @throws CryptoException
      * @throws CryptoOperationException
      * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -986,7 +1168,7 @@ class ProtocolTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         // Create revocation token
         $revocation = new Revocation();
@@ -1025,9 +1207,10 @@ class ProtocolTest extends TestCase
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1051,10 +1234,14 @@ class ProtocolTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         // Try to revoke the only key
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $revokeKey = new RevokeKey($canonical, $keypair1->getPublicKey());
         $akm = new AttributeKeyMap()
@@ -1068,7 +1255,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 
@@ -1103,9 +1290,10 @@ class ProtocolTest extends TestCase
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1124,6 +1312,10 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $protocol = new Protocol($this->config);
 
@@ -1132,7 +1324,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Add key2 (signed by key1)
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $addKey2 = new AddKey($canonical, $keypair2->getPublicKey());
         $akm2 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -1145,7 +1337,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $protocol->addKey($encrypted2, $canonical);
@@ -1156,7 +1348,7 @@ class ProtocolTest extends TestCase
         $this->assertCount(2, $pkTable->getPublicKeysFor($canonical));
 
         // Try to revoke key1, signed by key1 (self-revocation)
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $revokeKey = new RevokeKey($canonical, $keypair1->getPublicKey());
         $akm3 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -1169,7 +1361,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted3 = $handler->hpkeEncrypt(
             $bundle3,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 
@@ -1206,9 +1398,10 @@ class ProtocolTest extends TestCase
      * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1227,6 +1420,10 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $protocol = new Protocol($this->config);
 
@@ -1235,7 +1432,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Add key2 (signed by key1)
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $addKey2 = new AddKey($canonical, $keypair2->getPublicKey());
         $akm2 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -1248,7 +1445,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $protocol->addKey($encrypted2, $canonical);
@@ -1259,7 +1456,7 @@ class ProtocolTest extends TestCase
         $this->assertCount(2, $pkTable->getPublicKeysFor($canonical));
 
         // Revoke key2, signed by key1
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $revokeKey = new RevokeKey($canonical, $keypair2->getPublicKey());
         $akm3 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -1272,7 +1469,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted3 = $handler->hpkeEncrypt(
             $bundle3,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 
@@ -1341,7 +1538,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Create a second AddKey bundle (key2 signed by key1)
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $addKey2 = new AddKey($canonical, $keypair2->getPublicKey());
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -1396,6 +1593,7 @@ class ProtocolTest extends TestCase
     /**
      * Fireproof must actually prevent a plaintext BurnDown.
      *
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CacheException
      * @throws CertaintyException
@@ -1408,9 +1606,10 @@ class ProtocolTest extends TestCase
      * @throws InputException
      * @throws InvalidArgumentException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1430,6 +1629,10 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $protocol = new Protocol($this->config);
 
@@ -1452,7 +1655,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Fireproof the actor
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $fireproof = new Fireproof($canonActor);
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate());
@@ -1464,7 +1667,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -1473,7 +1676,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Create BurnDown with attribute encryption (NOT HPKE encrypted)
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $burnDown = new BurnDown($canonActor, $canonOperator, null, '');
         $akm = (new AttributeKeyMap())
             ->addKey('actor', SymmetricKey::generate())
@@ -1533,6 +1736,10 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $protocol = new Protocol($this->config);
 
@@ -1540,7 +1747,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // First Fireproof succeeds
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $fireproof = new Fireproof($canonical);
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate());
@@ -1552,7 +1759,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $result = $protocol->fireproof($encrypted, $canonical);
@@ -1560,7 +1767,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Second Fireproof must fail
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $fireproof2 = new Fireproof($canonical);
         $akm2 = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate());
@@ -1572,7 +1779,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted2 = $handler->hpkeEncrypt(
             $bundle2,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 
@@ -1601,9 +1808,10 @@ class ProtocolTest extends TestCase
      * @throws InputException
      * @throws InvalidArgumentException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1621,6 +1829,10 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $protocol = new Protocol($this->config);
 
@@ -1628,7 +1840,7 @@ class ProtocolTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Try UndoFireproof without being fireproof
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $undoFireproof = new UndoFireproof($canonical);
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate());
@@ -1640,7 +1852,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 
@@ -1669,9 +1881,10 @@ class ProtocolTest extends TestCase
      * @throws InputException
      * @throws InvalidArgumentException
      * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NetworkException
      * @throws NotImplementedException
-     * @throws ParserException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1685,6 +1898,10 @@ class ProtocolTest extends TestCase
         [, $canonical] = $this->makeDummyActor();
 
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $protocol = new Protocol($this->config);
 
@@ -1720,7 +1937,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 
@@ -1768,11 +1985,15 @@ class ProtocolTest extends TestCase
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
         $serverHpke = $this->config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
         $protocol = new Protocol($this->config);
 
         // Create AddKey for actor A
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
         $addKey = new AddKey($canonicalA, $keypairA->getPublicKey());
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
@@ -1785,7 +2006,7 @@ class ProtocolTest extends TestCase
         );
         $encrypted = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
 

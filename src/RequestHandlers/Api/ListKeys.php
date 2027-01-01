@@ -8,17 +8,18 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     NotImplementedException
 };
 use DateMalformedStringException;
-use FediE2EE\PKD\Crypto\PublicKey;
 use FediE2EE\PKDServer\{
     Exceptions\CacheException,
     Exceptions\DependencyException,
     Exceptions\TableException,
     Meta\Route,
+    Protocol\Payload,
     Redirect,
-    Traits\ReqTrait
+    Traits\SnapshotTrait
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
+    MerkleState,
     PublicKeys
 };
 use JsonException as BaseJsonException;
@@ -42,7 +43,7 @@ use function is_null;
 
 class ListKeys implements RequestHandlerInterface
 {
-    use ReqTrait;
+    use SnapshotTrait;
 
     protected Actors $actorsTable;
     protected PublicKeys $publicKeysTable;
@@ -102,27 +103,30 @@ class ListKeys implements RequestHandlerInterface
             return $this->error('A WebFinger error occurred: ' . $ex->getMessage());
         }
 
-        // Ensure actor exists
-        $actor = $this->actorsTable->searchForActor($actorID);
-        if (is_null($actor)) {
-            return $this->error('Actor not found', 404);
-        }
-
-        $publicKeys = $this->publicKeysTable->getPublicKeysFor($actorID);
-        if (empty($publicKeys)) {
-            return $this->error('Actor not found or has no registered public keys', 404);
-        }
-        foreach ($publicKeys as $i => $pk) {
-            if (isset($pk['public-key'])) {
-                if ($pk['public-key'] instanceof PublicKey) {
-                    $publicKeys[$i]['public-key'] = $pk['public-key']->toString();
-                }
+        return $this->snapshot(function () use ($actorID) {
+            /** @var MerkleState $log */
+            $log = $this->table('MerkleState');
+            $tree = $log->tree();
+            // Ensure actor exists
+            $actor = $this->actorsTable->searchForActor($actorID);
+            if (is_null($actor)) {
+                return $this->error('Actor not found', 404);
             }
-        }
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/actor/get-keys',
-            'actor-id' => $actorID,
-            'public-keys' => $publicKeys,
-        ]);
+
+            $publicKeys = $this->publicKeysTable->getPublicKeysFor($actorID);
+            foreach ($publicKeys as &$row) {
+                $row = $log->proof($row['merkle-root'], $tree) + $row;
+                $row['public-key'] = Payload::wireKey($row['public-key']);
+                unset($row['actorpublickeyid']);
+            }
+            unset($row);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/actor/get-keys',
+                'merkle-root' => $tree->getEncodedRoot(),
+                'tree-size' => (string) $tree->getSize(),
+                'actor-id' => $actorID,
+                'public-keys' => $publicKeys,
+            ]);
+        });
     }
 }

@@ -2,35 +2,25 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\Integration;
 
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException,
-    ParserException
+use Closure;
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    Merkle\IncrementalTree,
+    Merkle\Tree,
+    Revocation,
+    SecretKey,
+    SymmetricKey
 };
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\AddKey,
+    Actions\MoveIdentity,
     Cosignature,
     Handler,
     HistoricalRecord
 };
-use FediE2EE\PKD\Crypto\{
-    Merkle\IncrementalTree,
-    Merkle\Tree,
-    SecretKey,
-    SymmetricKey
-};
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    TableException
-};
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
-    Dependency\WrappedEncryptedRow,
     Math,
     Meta\Params,
     Protocol,
@@ -39,7 +29,19 @@ use FediE2EE\PKDServer\{
     ServerConfig,
     Table,
     TableCache,
+    Tests\HttpTestTrait,
     Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\Dependency\{
+    InjectConfigStrategy,
+    SigningKeys,
+    WrappedEncryptedRow
+};
+use FediE2EE\PKDServer\RequestHandlers\Api\{
+    HistoryCosign,
+    HistoryView,
+    ListKeys,
+    Revoke
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
@@ -53,23 +55,16 @@ use FediE2EE\PKDServer\Tables\Records\{
     ActorKey,
     MerkleLeaf
 };
-use FediE2EE\PKDServer\RequestHandlers\Api\{
-    HistoryCosign,
-    HistoryView
-};
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
 use GuzzleHttp\Psr7\Response;
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\HPKE\HPKEException;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
 use ReflectionClass;
-use SodiumException;
+use ReflectionProperty;
+use Throwable;
 
 #[CoversClass(HistoryCosign::class)]
 #[CoversClass(HistoryView::class)]
@@ -92,11 +87,18 @@ use SodiumException;
 #[UsesClass(WebFinger::class)]
 #[UsesClass(WrappedEncryptedRow::class)]
 #[UsesClass(Math::class)]
+#[UsesClass(InjectConfigStrategy::class)]
+#[UsesClass(ListKeys::class)]
+#[UsesClass(Revoke::class)]
+#[UsesClass(SigningKeys::class)]
 class CosignLifecycleTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
+    /**
+     * @throws Throwable
+     */
     public function setUp(): void
     {
         $this->config = $this->getConfig();
@@ -104,20 +106,7 @@ class CosignLifecycleTest extends TestCase
     }
 
     /**
-     * @return void
-     * @throws CacheException
-     * @throws DependencyException
-     * @throws ProtocolException
-     * @throws TableException
-     * @throws CryptoException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws CertaintyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     private function makeDummyEntries(): void
     {
@@ -137,9 +126,13 @@ class CosignLifecycleTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = Table::FIRST_MESSAGE_ROOT;
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -151,7 +144,7 @@ class CosignLifecycleTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -159,6 +152,157 @@ class CosignLifecycleTest extends TestCase
         $this->assertNotInTransaction();
     }
 
+    public function tearDown(): void
+    {
+        TableCache::instance()->clearCache();
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testEmptyHeadSurvivesNewConnection(): void
+    {
+        $config = $this->getConfig();
+        $empty = $config->getParams()->getEmptyTreeRoot();
+        $witness = SecretKey::generate();
+        $config->getDb()->insert('pkd_merkle_witnesses', [
+            'origin' => 'observer.example',
+            'publickey' => $witness->getPublicKey()->toString(),
+        ]);
+        $token = (new Cosignature(new IncrementalTree()))->cosign(
+            $witness,
+            $config->getParams()->logUrl
+        );
+        $post = $this->makePostRequest(
+            '/api/history/cosign/' . rawurlencode($empty),
+            [
+                'witness' => 'observer.example',
+                'cosigned' => $token
+            ],
+            ['Content-Type' => 'application/json']
+        );
+        $this->assertSame(200, $this->dispatchRequest($post)->getStatusCode());
+        $reader = clone $config;
+        $reader->withDatabase($GLOBALS['PKD_PHPUNIT_DB']);
+        TableCache::instance()->clearCache();
+        $view = $this->instantiateHandler(HistoryView::class, $reader);
+        $body = json_decode((string) $view->handle($this->makeGetRequest('/')->withAttribute('hash', $empty))
+            ->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('0', $body['tree-size']);
+        $this->assertSame($token, $body['witnesses'][0]['cosignature']);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAppendDuringKeyList(): void
+    {
+        $config = $this->getConfig();
+        $actor = 'https://example.com/users/reader';
+        $sk = SecretKey::generate();
+        $this->addKeyForActor($actor, $sk, new Protocol($config), $config);
+        $list = $this->instantiateHandler(ListKeys::class, $config);
+        $writer = clone $config;
+        $writer->withDatabase($GLOBALS['PKD_PHPUNIT_DB']);
+        $token = (new Revocation())->revokeThirdParty($sk);
+        $table = new class($config) extends PublicKeys {
+            public Closure $append;
+            public function getPublicKeysFor(string $actorName, string $keyId = ''): array
+            {
+                ($this->append)();
+                return parent::getPublicKeysFor($actorName, $keyId);
+            }
+        };
+        $table->append = function () use ($writer, $token) {
+            TableCache::instance()->clearCache();
+            $post = $this->makePostRequest('/api/revoke', [
+                '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
+                'current-time' => (string) time(),
+                'revocation-token' => $token,
+            ]);
+            try {
+                $revoke = $this->instantiateHandler(Revoke::class, $writer);
+                $this->assertSame(200, $revoke->handle($post)->getStatusCode());
+            } finally {
+                TableCache::instance()->clearCache();
+            }
+        };
+        (new ReflectionProperty($list, 'publicKeysTable'))->setValue($list, $table);
+        $request = $this->makeGetRequest('/')->withAttribute('actor_id', $actor);
+        $read = fn ($handler) =>
+            json_decode(
+                (string) $handler->handle($request)->getBody(),
+                true,
+                flags: JSON_THROW_ON_ERROR
+            );
+        $before = $read($list);
+        $this->assertSame('1', $before['tree-size']);
+        $this->assertSame($before['merkle-root'], $before['public-keys'][0]['record-root']);
+        $after = $read($this->instantiateHandler(ListKeys::class, $config));
+        $this->assertSame('2', $after['tree-size']);
+        $this->assertSame([], $after['public-keys']);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testMoveThenFreshEnrollmentAndGlobalRevocation(): void
+    {
+        $config = $this->getConfig();
+        $protocol = new Protocol($config);
+        $old = 'https://example.com/users/old';
+        $new = 'https://example.org/users/new';
+        $shared = SecretKey::generate();
+        $first = $this->addKeyForActor($old, $shared, $protocol, $config);
+        /** @var MerkleState $log */
+        $log = $this->table('MerkleState');
+        $enrollment = $log->getLatestRoot();
+        $move = new MoveIdentity($old, $new);
+        $map = (new AttributeKeyMap())->addKey('old-actor', SymmetricKey::generate())
+            ->addKey('new-actor', SymmetricKey::generate());
+        $handler = new Handler();
+        $bundle = $handler->handle($move->encrypt($map, $enrollment), $shared, $map, $enrollment);
+        $hpke = $config->getHPKE();
+        $encapsKey = $hpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
+        $protocol->moveIdentity($handler->hpkeEncrypt($bundle, $encapsKey, $hpke->cs), $new);
+        $this->addKeyForActor($old, $shared, $protocol, $config);
+        $list = $this->instantiateHandler(ListKeys::class, $config);
+        $read = function (string $actor) use ($list): array {
+            $response = $list->handle($this->makeGetRequest('/')->withAttribute('actor_id', $actor));
+            $this->assertSame(200, $response->getStatusCode());
+            return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        };
+        $moved = $read($new)['public-keys'][0];
+        $this->assertSame($enrollment, $moved['record-root']);
+        $this->assertSame($first->keyID, $moved['key-id']);
+        $this->assertNotSame($enrollment, $moved['merkle-root']);
+        $this->assertSame('2', $read($old)['public-keys'][0]['leaf-index']);
+        $revoke = $this->instantiateHandler(Revoke::class, $config);
+        $token = (new Revocation())->revokeThirdParty($shared);
+        for ($i = 0; $i < 2; ++$i) {
+            $request = $this->makePostRequest(
+                '/api/revoke',
+                [
+                    '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
+                    'current-time' => (string) time(),
+                    'revocation-token' => $token,
+                ]
+            );
+            $this->assertSame(200, $revoke->handle($request)->getStatusCode());
+        }
+        foreach ([$old, $new] as $actor) {
+            $after = $read($actor);
+            $this->assertSame('4', $after['tree-size']);
+            $this->assertSame([], $after['public-keys']);
+        }
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testCosignLifecycle(): void
     {
         $this->assertNotInTransaction();
@@ -213,15 +357,9 @@ class CosignLifecycleTest extends TestCase
             $numCosigs = $merkleState->countCosignatures($leaf->primaryKey);
 
             // Create cosignature
-            $hist = new HistoricalRecord(
-                $record['encrypted-message'],
-                $record['publickeyhash'],
-                $record['signature'],
-            );
-
+            $hist = HistoricalRecord::fromArray($record);
             $cosign->append($hist, $thisRoot);
-
-            $cosigned = $cosign->cosign($witnessSK, $this->config->getParams()->hostname);
+            $cosigned = $cosign->cosign($witnessSK, $this->config->getParams()->logUrl);
 
             // Push cosignature to PKD
             $request = $this->makePostRequest(

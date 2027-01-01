@@ -2,41 +2,35 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Protocol\Actions\{
-    AddAuxData,
-    AddKey
-};
 use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
     Protocol\Handler,
     SecretKey,
     SymmetricKey
 };
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException,
-    ParserException
+use FediE2EE\PKD\Crypto\Protocol\Actions\{
+    AddAuxData,
+    AddKey
 };
-use FediE2EE\PKDServer\ActivityPub\WebFinger;
 use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
     AppCache,
+    Dependency\SigningKeys,
     Dependency\WrappedEncryptedRow,
     Math,
+    Meta\Params,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
     Redirect,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
 };
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    TableException
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
 };
 use FediE2EE\PKDServer\RequestHandlers\Api\{
     GetAuxData,
@@ -55,28 +49,15 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
 use GuzzleHttp\Psr7\Response;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\HPKE\HPKEException;
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
 use ReflectionClass;
-use ReflectionException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(GetAuxData::class)]
 #[UsesClass(AppCache::class)]
@@ -101,31 +82,15 @@ use SodiumException;
 #[UsesClass(Math::class)]
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(Redirect::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class GetAuxDataTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -142,9 +107,13 @@ class GetAuxDataTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -156,7 +125,7 @@ class GetAuxDataTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -165,16 +134,16 @@ class GetAuxDataTest extends TestCase
         $this->ensureMerkleStateUnlocked();
 
         // Add aux data
+        $latestRoot = $merkleState->getLatestRoot();
         $addAux = new AddAuxData($canonical, 'test', 'test-data');
         $akm = (new AttributeKeyMap())
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
         $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -183,7 +152,7 @@ class GetAuxDataTest extends TestCase
 
         $request = $this->makeGetRequest('/api/actor/' . urlencode($actorId) . '/auxiliary');
         $request = $request->withAttribute('actor_id', $actorId);
-        $reflector = new ReflectionClass(\FediE2EE\PKDServer\RequestHandlers\Api\ListAuxData::class);
+        $reflector = new ReflectionClass(ListAuxData::class);
         $listAuxDataHandler = $reflector->newInstanceWithoutConstructor();
         $listAuxDataHandler->injectConfig($config);
         $listAuxDataHandler->setWebFinger($webFinger);
@@ -215,21 +184,13 @@ class GetAuxDataTest extends TestCase
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertSame('test', $body['aux-type']);
         $this->assertSame('test-data', $body['aux-data']);
+        $this->assertNull($body['revoked']);
+        $this->assertNull($body['revoke-root']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testEmptyActorIdRedirects(): void
     {
@@ -258,12 +219,7 @@ class GetAuxDataTest extends TestCase
     }
 
     /**
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws InvalidArgumentException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testEmptyAuxDataIdRedirects(): void
     {
@@ -289,18 +245,7 @@ class GetAuxDataTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testWebFingerErrorReturnsError(): void
     {
@@ -328,25 +273,13 @@ class GetAuxDataTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringStartsWith('A WebFinger error occurred: ', $body['error']);
-        $this->assertStringContainsString('Internal Server Error', $body['error']);
+        $this->assertStringStartsWith('A WebFinger error occurred: ', $body['message']);
+        $this->assertStringContainsString('Internal Server Error', $body['message']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testActorNotFoundReturns404(): void
     {
@@ -386,25 +319,12 @@ class GetAuxDataTest extends TestCase
         $this->assertSame(404, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('not found', strtolower($body['error']));
+        $this->assertStringContainsString('not found', strtolower($body['message']));
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidArgumentException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testAuxDataNotFoundReturns404(): void
     {
@@ -431,7 +351,7 @@ class GetAuxDataTest extends TestCase
         $this->assertSame(404, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('not found', strtolower($body['error']));
+        $this->assertStringContainsString('not found', strtolower($body['message']));
         $this->assertNotInTransaction();
     }
 }

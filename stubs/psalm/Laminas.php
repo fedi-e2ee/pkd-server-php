@@ -3,25 +3,47 @@ declare(strict_types=1);
 
 namespace Laminas\Diactoros;
 
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\StreamInterface;
+use LogicException;
+use Override;
+use Psr\Http\Message\{
+    ResponseInterface,
+    StreamInterface
+};
 
 /**
- * Psalm stub for Laminas\Diactoros\Response
- * Relaxes the header type to accept array<string, string>
+ * Psalm stub for the Diactoros response API. Accept string keys for headers.
  *
- * @psalm-suppress PropertyNotSetInConstructor
+ * @noinspection PhpUnused The application calls the vendor implementation.
  */
 class Response implements ResponseInterface
 {
+    use MessageTrait;
+
     /**
      * @param string|resource|StreamInterface $body
-     * @param int $status
-     * @param array<string, string> $headers
+     * @param array<string, string|string[]> $headers
      */
     public function __construct(
-        $body = 'php://memory',
+        mixed $body = 'php://memory',
         int $status = 200,
         array $headers = []
     ) {}
+
+    #[Override]
+    public function getStatusCode(): int
+    {
+        throw new LogicException('Psalm stub');
+    }
+
+    #[Override]
+    public function getReasonPhrase(): string
+    {
+        throw new LogicException('Psalm stub');
+    }
+
+    #[Override]
+    public function withStatus(int $code, string $reasonPhrase = ''): Response
+    {
+        throw new LogicException('Psalm stub');
+    }
 }

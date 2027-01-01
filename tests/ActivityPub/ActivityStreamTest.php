@@ -5,8 +5,10 @@ namespace FediE2EE\PKDServer\Tests\ActivityPub;
 use FediE2EE\PKDServer\ActivityPub\ActivityStream;
 use FediE2EE\PKDServer\Exceptions\ActivityPubException;
 use JsonException;
-use PHPUnit\Framework\Attributes\CoversNothing;
-use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\{
+    CoversNothing,
+    DataProvider
+};
 use PHPUnit\Framework\TestCase;
 
 #[CoversNothing]

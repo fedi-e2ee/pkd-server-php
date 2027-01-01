@@ -3,17 +3,20 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tables\Records;
 
 use DateTimeImmutable;
-use JsonException as BaseJsonException;
+use DateTimeInterface;
 use FediE2EE\PKD\Crypto\{
+    Exceptions\JsonException,
     Merkle\IncrementalTree,
     PublicKey,
     UtilTrait
 };
-use FediE2EE\PKD\Crypto\Exceptions\JsonException;
-use FediE2EE\PKDServer\Meta\RecordForTable;
-use FediE2EE\PKDServer\Protocol\RewrapConfig;
-use FediE2EE\PKDServer\Tables\Peers;
-use FediE2EE\PKDServer\Traits\TableRecordTrait;
+use FediE2EE\PKDServer\{
+    Meta\RecordForTable,
+    Protocol\RewrapConfig,
+    Tables\Peers,
+    Traits\TableRecordTrait
+};
+use JsonException as BaseJsonException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use function is_null;
 
@@ -37,6 +40,13 @@ class Peer
         ?int $primaryKey = null,
     ) {
         $this->primaryKey = $primaryKey;
+    }
+
+    public function logUrl(): string
+    {
+        return str_starts_with($this->hostname, 'https://')
+            ? $this->hostname
+            : 'https://' . $this->hostname;
     }
 
     /**
@@ -67,9 +77,9 @@ class Peer
             'replicate' =>
                 $this->replicate,
             'created' =>
-                $this->created->format(DateTimeImmutable::ATOM),
+                $this->created->format(DateTimeInterface::ATOM),
             'modified' =>
-                $this->modified->format(DateTimeImmutable::ATOM),
+                $this->modified->format(DateTimeInterface::ATOM),
         ];
     }
 }

@@ -2,21 +2,15 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
-use DateTime;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    JsonException,
-    NotImplementedException
-};
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
     DependencyException,
     TableException
 };
 use FediE2EE\PKDServer\Tables\MerkleState;
-use SodiumException;
 use TypeError;
 use FediE2EE\PKDServer\Meta\Route;
-use FediE2EE\PKDServer\Traits\ReqTrait;
+use FediE2EE\PKDServer\Traits\SnapshotTrait;
 use Override;
 use Psr\Http\Message\{
     ResponseInterface,
@@ -26,7 +20,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 class History implements RequestHandlerInterface
 {
-    use ReqTrait;
+    use SnapshotTrait;
 
     protected MerkleState $merkleState;
 
@@ -46,21 +40,23 @@ class History implements RequestHandlerInterface
 
     /**
      * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws TableException
      */
     #[Route("/api/history")]
     #[Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $latest = $this->merkleState->getLatestRoot();
-        $leaf = $this->merkleState->getLeafByRoot($latest);
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/history',
-            'current-time' => (string) (new DateTime())->getTimestamp(),
-            'created' => $leaf ? $leaf->created : '0',
-            'merkle-root' => $latest,
-        ]);
+        return $this->snapshot(function () {
+            $latest = $this->merkleState->getLatestRoot();
+            $leaf = $this->merkleState->getLeafByRoot($latest);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/history',
+                'current-time' => $this->time(),
+                'witnesses' => $this->merkleState->getCosignatures($leaf?->primaryKey),
+                'tree-size' => (string) $this->merkleState->tree()->getSize(),
+                'created' => $leaf ? $leaf->created : '0',
+                'merkle-root' => $latest,
+            ]);
+        });
     }
 }

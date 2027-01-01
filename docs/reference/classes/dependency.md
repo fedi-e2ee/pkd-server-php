@@ -24,10 +24,11 @@ Namespace: `FediE2EE\PKDServer\Dependency`
 | `$cs` | `ParagonIE\HPKE\HPKE` | (readonly)  |
 | `$decapsKey` | `ParagonIE\HPKE\Interfaces\DecapsKeyInterface` | (readonly)  |
 | `$encapsKey` | `ParagonIE\HPKE\Interfaces\EncapsKeyInterface` | (readonly)  |
+| `$retained` | `array` | (readonly)  |
 
 ### Methods
 
-#### [`__construct`](../../../src/Dependency/HPKE.php#L11-L15)
+#### [`__construct`](../../../src/Dependency/HPKE.php#L38-L69)
 
 Returns `void`
 
@@ -36,16 +37,42 @@ Returns `void`
 - `$cs`: `ParagonIE\HPKE\HPKE`
 - `$decapsKey`: `ParagonIE\HPKE\Interfaces\DecapsKeyInterface`
 - `$encapsKey`: `ParagonIE\HPKE\Interfaces\EncapsKeyInterface`
+- `$retained`: `array` = []
 
-#### [`getCipherSuite`](../../../src/Dependency/HPKE.php#L20-L23)
+**Throws:** `DependencyException`, `HPKEException`, `MLKemInternalException`, `PQCryptoCompatException`, `SodiumException`
+
+#### [`suite`](../../../src/Dependency/HPKE.php#L74-L77)
+
+Returns `string`
+
+**Throws:** `HPKEException`
+
+#### [`keyId`](../../../src/Dependency/HPKE.php#L82-L85)
+
+Returns `string`
+
+**Throws:** `HPKEException`
+
+#### [`select`](../../../src/Dependency/HPKE.php#L90-L98)
+
+Returns `self`
+
+**Parameters:**
+
+- `$suite`: `string`
+- `$keyId`: `string`
+
+**Throws:** `ProtocolException`
+
+#### [`getCipherSuite`](../../../src/Dependency/HPKE.php#L103-L106)
 
 **API** · Returns `ParagonIE\HPKE\HPKE`
 
-#### [`getDecapsKey`](../../../src/Dependency/HPKE.php#L28-L31)
+#### [`getDecapsKey`](../../../src/Dependency/HPKE.php#L111-L114)
 
 **API** · Returns `ParagonIE\HPKE\Interfaces\DecapsKeyInterface`
 
-#### [`getEncapsKey`](../../../src/Dependency/HPKE.php#L36-L39)
+#### [`getEncapsKey`](../../../src/Dependency/HPKE.php#L119-L122)
 
 **API** · Returns `ParagonIE\HPKE\Interfaces\EncapsKeyInterface`
 
@@ -63,13 +90,13 @@ Returns `void`
 
 ### Methods
 
-#### [`__construct`](../../../src/Dependency/InjectConfigStrategy.php#L21-L28)
+#### [`__construct`](../../../src/Dependency/InjectConfigStrategy.php#L28-L35)
 
 Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`invokeRouteCallable`](../../../src/Dependency/InjectConfigStrategy.php#L34-L61)
+#### [`invokeRouteCallable`](../../../src/Dependency/InjectConfigStrategy.php#L41-L79)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -99,7 +126,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 ### Methods
 
-#### [`__construct`](../../../src/Dependency/SigningKeys.php#L10-L13)
+#### [`__construct`](../../../src/Dependency/SigningKeys.php#L19-L22)
 
 Returns `void`
 
@@ -107,6 +134,16 @@ Returns `void`
 
 - `$secretKey`: `FediE2EE\PKD\Crypto\SecretKey`
 - `$publicKey`: `FediE2EE\PKD\Crypto\PublicKey`
+
+#### [`signRecord`](../../../src/Dependency/SigningKeys.php#L32-L35)
+
+Returns `FediE2EE\PKD\Crypto\Protocol\LogEntry`
+
+**Parameters:**
+
+- `$record`: `string`
+
+**Throws:** `CryptoException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
 ---
 

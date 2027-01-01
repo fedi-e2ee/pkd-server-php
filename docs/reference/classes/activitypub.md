@@ -66,7 +66,7 @@ Returns `string`
 
 Returns `bool`
 
-#### [`jsonDecode`](../../../src/ActivityPub/ActivityStream.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -76,7 +76,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/ActivityPub/ActivityStream.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -86,7 +86,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/ActivityPub/ActivityStream.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -106,7 +106,7 @@ static · Returns `string`
 
 ### Methods
 
-#### [`__construct`](../../../src/ActivityPub/WebFinger.php#L56-L80)
+#### [`__construct`](../../../src/ActivityPub/WebFinger.php#L58-L82)
 
 Returns `void`
 
@@ -118,11 +118,11 @@ Returns `void`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`clearCaches`](../../../src/ActivityPub/WebFinger.php#L85-L92)
+#### [`clearCaches`](../../../src/ActivityPub/WebFinger.php#L87-L94)
 
 **API** · Returns `void`
 
-#### [`canonicalize`](../../../src/ActivityPub/WebFinger.php#L101-L111)
+#### [`canonicalize`](../../../src/ActivityPub/WebFinger.php#L103-L113)
 
 Returns `string`
 
@@ -132,7 +132,11 @@ Returns `string`
 
 **Throws:** `CacheException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
 
-#### [`fetch`](../../../src/ActivityPub/WebFinger.php#L135-L148)
+#### [`requestOptions`](../../../src/ActivityPub/WebFinger.php#L166-L180)
+
+static · Returns `array`
+
+#### [`fetch`](../../../src/ActivityPub/WebFinger.php#L189-L211)
 
 Returns `array`
 
@@ -144,7 +148,7 @@ Fetch an entire remote WebFinger response.
 
 **Throws:** `GuzzleException`, `NetworkException`
 
-#### [`getInboxUrl`](../../../src/ActivityPub/WebFinger.php#L195-L211)
+#### [`getInboxUrl`](../../../src/ActivityPub/WebFinger.php#L258-L278)
 
 Returns `string`
 
@@ -154,7 +158,7 @@ Returns `string`
 
 **Throws:** `CacheException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
 
-#### [`getPublicKey`](../../../src/ActivityPub/WebFinger.php#L219-L263)
+#### [`getPublicKey`](../../../src/ActivityPub/WebFinger.php#L286-L301)
 
 Returns `FediE2EE\PKD\Crypto\PublicKey`
 
@@ -164,7 +168,7 @@ Returns `FediE2EE\PKD\Crypto\PublicKey`
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`trimUsername`](../../../src/ActivityPub/WebFinger.php#L265-L268)
+#### [`trimUsername`](../../../src/ActivityPub/WebFinger.php#L303-L306)
 
 Returns `string`
 
@@ -172,7 +176,7 @@ Returns `string`
 
 - `$username`: `string`
 
-#### [`setCanonicalForTesting`](../../../src/ActivityPub/WebFinger.php#L323-L330)
+#### [`setCanonicalForTesting`](../../../src/ActivityPub/WebFinger.php#L373-L380)
 
 Returns `void`
 

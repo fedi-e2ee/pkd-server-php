@@ -4,8 +4,10 @@ namespace FediE2EE\PKDServer\Dependency;
 
 use Exception;
 use Monolog\Handler\AbstractProcessingHandler;
-use Monolog\Level;
-use Monolog\LogRecord;
+use Monolog\{
+    Level,
+    LogRecord
+};
 use Override;
 use ParagonIE\EasyDB\EasyDB;
 use PDOStatement;

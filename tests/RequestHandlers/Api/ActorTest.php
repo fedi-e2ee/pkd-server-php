@@ -2,36 +2,38 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use Exception;
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    SecretKey,
+    SymmetricKey
+};
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\AddAuxData,
     Actions\AddKey,
     Handler
 };
-use FediE2EE\PKD\Crypto\{
-    AttributeEncryption\AttributeKeyMap,
-    Exceptions\JsonException,
-    Exceptions\NotImplementedException,
-    SecretKey,
-    SymmetricKey,
-};
 use FediE2EE\PKDServer\{
     ActivityPub\WebFinger,
     AppCache,
+    Dependency\SigningKeys,
     Dependency\WrappedEncryptedRow,
     Exceptions\DependencyException,
-    Exceptions\TableException,
     Math,
+    Meta\Params,
     Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
     Redirect,
+    RequestHandlers\Api\Actor,
     ServerConfig,
     Table,
-    TableCache
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
 };
-use FediE2EE\PKDServer\RequestHandlers\Api\Actor;
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
+};
 use FediE2EE\PKDServer\Tables\{
     Actors,
     AuxData,
@@ -45,28 +47,16 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Traits\ConfigTrait;
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
 use GuzzleHttp\Psr7\Response;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     After,
     CoversClass,
     UsesClass
 };
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
 use PHPUnit\Framework\TestCase;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
 use ReflectionClass;
-use ReflectionException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(Actor::class)]
 #[UsesClass(AppCache::class)]
@@ -90,6 +80,8 @@ use SodiumException;
 #[UsesClass(Peer::class)]
 #[UsesClass(Math::class)]
 #[UsesClass(RewrapConfig::class)]
+#[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class ActorTest extends TestCase
 {
     use ConfigTrait;
@@ -107,7 +99,7 @@ class ActorTest extends TestCase
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -123,9 +115,13 @@ class ActorTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -137,28 +133,11 @@ class ActorTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
         $protocol->addKey($encryptedForServer, $canonical);
-        $this->assertNotInTransaction();
-
-        // Add aux data
-        $addAux = new AddAuxData($canonical, 'test', 'test');
-        $akm = (new AttributeKeyMap())
-            ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
-            ->addKey('aux-data', SymmetricKey::generate());
-        $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
-        $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
-        $encryptedForServer = $handler->hpkeEncrypt(
-            $bundle,
-            $serverHpke->encapsKey,
-            $serverHpke->cs
-        );
-        $this->assertNotInTransaction();
-        $protocol->addAuxData($encryptedForServer, $canonical);
         $this->assertNotInTransaction();
 
         $request = $this->makeGetRequest('/api/actor/' . urlencode($actorId));
@@ -172,6 +151,31 @@ class ActorTest extends TestCase
         if ($constructor) {
             $constructor->invoke($actorHandler);
         }
+        $before = $actorHandler->handle($request);
+        $this->assertSame(200, $before->getStatusCode());
+        $initial = json_decode($before->getBody()->getContents(), true);
+        $this->assertSame(0, $initial['count-aux']);
+        $this->assertSame(1, $initial['count-keys']);
+        $cache = new AppCache($config, 'api:actor');
+        $key = $cache->deriveKey($merkleState->getLatestRoot() . ':' . $canonical);
+        $this->assertTrue($cache->has($key));
+
+        // Add aux data
+        $latestRoot = $merkleState->getLatestRoot();
+        $addAux = new AddAuxData($canonical, 'test', 'test');
+        $akm = (new AttributeKeyMap())
+            ->addKey('actor', SymmetricKey::generate())
+            ->addKey('aux-data', SymmetricKey::generate());
+        $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
+        $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
+        $encryptedForServer = $handler->hpkeEncrypt(
+            $bundle,
+            $encapsKey,
+            $serverHpke->cs
+        );
+        $this->assertNotInTransaction();
+        $protocol->addAuxData($encryptedForServer, $canonical);
+        $this->assertNotInTransaction();
 
         $response = $actorHandler->handle($request);
         $this->assertSame(200, $response->getStatusCode());
@@ -184,18 +188,7 @@ class ActorTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testEmptyActorIdRedirects(): void
     {
@@ -221,20 +214,7 @@ class ActorTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testActorNotFoundReturns404(): void
     {
@@ -273,24 +253,12 @@ class ActorTest extends TestCase
         $this->assertSame(404, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('not found', strtolower($body['error']));
+        $this->assertStringContainsString('not found', strtolower($body['message']));
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testWebFingerErrorReturnsError(): void
     {
@@ -318,8 +286,8 @@ class ActorTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringStartsWith('A WebFinger error occurred: ', $body['error']);
-        $this->assertStringContainsString('Internal Server Error', $body['error']);
+        $this->assertStringStartsWith('A WebFinger error occurred: ', $body['message']);
+        $this->assertStringContainsString('Internal Server Error', $body['message']);
         $this->assertNotInTransaction();
     }
 }

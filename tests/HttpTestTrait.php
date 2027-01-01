@@ -3,31 +3,33 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests;
 
 use DateMalformedStringException;
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    HttpSignature,
+    Merkle\IncrementalTree,
+    SecretKey,
+    SymmetricKey
+};
 use FediE2EE\PKD\Crypto\Exceptions\{
     BundleException,
     CryptoException,
+    HttpSignatureException,
     InputException,
     JsonException,
     NetworkException,
     NotImplementedException
 };
-use FediE2EE\PKD\Crypto\Merkle\IncrementalTree;
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\AddKey,
     Handler
 };
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Exception\GuzzleException;
-use GuzzleHttp\Exception\ServerException;
-use ParagonIE\Certainty\Fetch;
-use ParagonIE\Certainty\RemoteFetch;
-use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
-use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
-use FediE2EE\PKD\Crypto\{
-    SecretKey,
-    SymmetricKey
+use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
+    Dependency\SigningKeys,
+    Protocol,
+    RequestHandlers\Api\Info,
+    ServerConfig,
+    Table
 };
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
@@ -36,26 +38,36 @@ use FediE2EE\PKDServer\Exceptions\{
     ProtocolException,
     TableException
 };
-use FediE2EE\PKDServer\{
-    ActivityPub\WebFinger,
-    Protocol,
-    ServerConfig
-};
 use FediE2EE\PKDServer\Tables\{
     MerkleState,
     Records\ActorKey
 };
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
+use GuzzleHttp\{
+    Client,
+    Handler\MockHandler,
+    HandlerStack
+};
+use GuzzleHttp\Exception\{
+    ConnectException,
+    GuzzleException,
+    ServerException
+};
 use GuzzleHttp\Psr7\{
     Response,
     ServerRequest
 };
-use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\HPKE\HPKEException;
+use ParagonIE\ConstantTime\Base64UrlSafe;
+use ParagonIE\HPKE\{
+    HPKEException,
+    KEM\PQKEM\EncapsKey
+};
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
 use PDOException;
+use PHPUnit\Framework\MockObject\Exception;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
@@ -65,9 +77,10 @@ use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
 use ReflectionClass;
 use ReflectionException;
+use RuntimeException;
 use SodiumException;
+use Throwable;
 use TypeError;
-use const FediE2EE\PKDServer\PKD_SERVER_ROOT;
 
 /**
  * Helper methods for writing unit tests with HTTP messages
@@ -98,6 +111,13 @@ trait HttpTestTrait
     /**
      * @throws DependencyException
      */
+    public function recentRoot(MerkleState $state): string
+    {
+        $head = $state->getLatestRoot();
+        return $head === $this->getConfig()->getParams()->getEmptyTreeRoot()
+            ? Table::FIRST_MESSAGE_ROOT : $head;
+    }
+
     public function ensureMerkleStateUnlocked(): void
     {
         $db = $this->config()->getDb();
@@ -147,20 +167,7 @@ trait HttpTestTrait
         }
         $input = $username . '@' . $domain;
         $canon = 'https://' . $domain . '/users/' . $username;
-        if (file_exists(PKD_SERVER_ROOT . '/tmp/ca-certs.json')) {
-            $fetch = new Fetch(PKD_SERVER_ROOT . '/tmp');
-        } else {
-            $fetch = new RemoteFetch(PKD_SERVER_ROOT . '/tmp');
-        }
-        $wf = new WebFinger(
-            $this->getConfig(),
-            new Client([
-                'verify' => $fetch
-                    ->getLatestBundle(false, false)
-                    ->getFilePath()
-            ]),
-            $fetch
-        );
+        $wf = new WebFinger($this->getConfig(), $this->getMockClient());
         $wf->setCanonicalForTesting($input, $canon);
         return [$input, $canon];
     }
@@ -195,9 +202,103 @@ trait HttpTestTrait
     }
 
     /**
+     * @throws CertaintyException
+     * @throws CryptoException
+     * @throws DependencyException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws ReflectionException
+     * @throws SodiumException
+     */
+    public function mockCheckpointInfo(ServerConfig $config, SecretKey $signer): void
+    {
+        $peer = clone $config;
+        $peer->withSigningKeys(new SigningKeys($signer, $signer->getPublicKey()));
+        $response = $this->instantiateHandler(Info::class, $peer)
+            ->handle($this->makeGetRequest('/api/info'));
+        $config->withHttpClient($this->getMockClient([$response]));
+    }
+
+
+    /**
+     * @param class-string<RequestHandlerInterface> $handlerClass
+     * @param array<string, string> $fields
+     * @throws Throwable
+     */
+    protected function assertUnsignedTotpRejected(
+        string $handlerClass,
+        string $operation,
+        string $subKey,
+        array $fields
+    ): void {
+        $actor = 'https://example.org/operator';
+        $request = $this->makePostRequest('/api/totp/' . $operation, [
+            '!pkd-context' => 'fedi-e2ee:v1/api/totp/' . $operation,
+            'action' => 'TOTP-' . ucfirst($operation),
+            'current-time' => (string) time(),
+            $subKey => ['actor-id' => $actor, 'key-id' => 'id'] + $fields,
+        ]);
+        $webFinger = $this->createMock(WebFinger::class);
+        $webFinger->expects($this->once())->method('getPublicKey')
+            ->with($actor)->willReturn(SecretKey::generate()->getPublicKey());
+        $handler = $this->instantiateHandler($handlerClass, $this->getConfig(), $webFinger);
+        $response = $handler->handle($request);
+        $this->assertSame(401, $response->getStatusCode());
+        $decoded = json_decode((string) $response->getBody(), true);
+        $this->assertSame(
+            'Invalid operator HTTP signature',
+            $decoded['message']
+        );
+    }
+
+    /**
+     * @throws CryptoException
+     * @throws Exception
+     * @throws HttpSignatureException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
+     * @throws ReflectionException
+     * @throws SodiumException
+     */
+    public function sendTotpRequest(ServerRequestInterface $request, string $handlerClass): ResponseInterface
+    {
+        $body = (string) $request->getBody();
+        $payload = json_decode($body, true);
+        $fields = $payload['enrollment'] ?? $payload['rotation'] ?? $payload['disenrollment'] ?? [];
+        $actor = $fields['actor-id'] ?? 'https://example.org/actor';
+        $key = SecretKey::generate();
+        $webFinger = $this->createMock(WebFinger::class);
+        $webFinger->method('getPublicKey')->with($actor)->willReturn($key->getPublicKey());
+        $request = $request
+            ->withHeader('Content-Type', 'application/json')
+            ->withHeader(
+                'Content-Digest',
+                'sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':'
+            );
+        $signed = (new HttpSignature())->sign(
+            $key,
+            $request,
+            ['@method', '@path', 'content-type', 'content-digest'],
+            $actor . '#http'
+        );
+        if (!($signed instanceof ServerRequestInterface)) {
+            $this->fail('Server request not injected properly; got a type error');
+        }
+        $this->assertTrue(
+            (new HttpSignature())->verifyBody($key->getPublicKey(), $signed)
+        );
+        return $this->instantiateHandler($handlerClass, $this->getConfig(), $webFinger)->handle($signed);
+    }
+
+    /**
      * This nukes every table in the database.
      *
+     * @throws CryptoException
      * @throws DependencyException
+     * @throws JsonException
      * @throws SodiumException
      */
     public function truncateTables(): void
@@ -213,6 +314,7 @@ trait HttpTestTrait
         $tables = [
             'pkd_merkle_witness_cosignatures',
             'pkd_merkle_witnesses',
+            'pkd_revoked_keys',
             'pkd_actors_publickeys',
             'pkd_actors_auxdata',
             'pkd_actors',
@@ -220,6 +322,7 @@ trait HttpTestTrait
             'pkd_totp_secrets',
             'pkd_activitystream_queue',
             'pkd_log',
+            'pkd_replica_witnesses',
             'pkd_peers',
             'pkd_merkle_leaf_rewrapped_keys',
             'pkd_replica_history',
@@ -251,7 +354,7 @@ trait HttpTestTrait
                 }
                 break;
             default:
-                throw new \RuntimeException("Unsupported driver: {$db->getDriver()}");
+                throw new RuntimeException("Unsupported driver: {$db->getDriver()}");
         }
 
         $incremental = new IncrementalTree([], $GLOBALS['pkdConfig']->getParams()->hashAlgo);
@@ -349,7 +452,9 @@ trait HttpTestTrait
     ): ActorKey {
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $merkleState->tree()->getSize() === 0
+            ? Table::FIRST_MESSAGE_ROOT
+            : $merkleState->getLatestRoot();
 
         $serverHpke = $config->getHPKE();
         $handler = new Handler();

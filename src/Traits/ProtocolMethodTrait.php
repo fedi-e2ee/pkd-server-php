@@ -4,8 +4,9 @@ namespace FediE2EE\PKDServer\Traits;
 
 use Closure;
 use FediE2EE\PKD\Crypto\Exceptions\{
+    BundleException,
     CryptoException,
-    NetworkException,
+    InputException,
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\EncryptedProtocolMessageInterface;
@@ -21,12 +22,15 @@ use FediE2EE\PKDServer\Protocol\{
     Payload
 };
 use FediE2EE\PKDServer\ServerConfig;
-use GuzzleHttp\Exception\GuzzleException;
 use FediE2EE\PKDServer\Tables\{
     MerkleState,
     Records\MerkleLeaf
 };
+use JsonException as BaseJsonException;
 use ParagonIE\Certainty\Exception\CertaintyException;
+use ParagonIE\HPKE\HPKEException;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
 use SodiumException;
@@ -41,10 +45,16 @@ trait ProtocolMethodTrait
     protected const int ENCRYPTION_DISALLOWED = 2;
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -56,9 +66,14 @@ trait ProtocolMethodTrait
         Closure $callback,
         int $encryption = self::ENCRYPTION_REQUIRED
     ): mixed {
-        // Before we do any insets, we should make sure we're not in a dangling transaction:
-        if ($this->config()->getDb()->inTransaction()) {
-            $this->config()->getDb()->commit();
+        $bundle = $payload->decode();
+        if (array_key_exists('key-id', $bundle)) {
+            if (!is_string($bundle['key-id'])) {
+                throw new ProtocolException('Invalid key identifier');
+            }
+            if ($bundle['key-id'] === '') {
+                throw new ProtocolException('Invalid key identifier');
+            }
         }
         $message = $payload->message;
         if ($message->getAction() !== $expectedAction) {
@@ -74,56 +89,63 @@ trait ProtocolMethodTrait
                 throw new ProtocolException('Message must be encrypted for ' . $expectedAction);
             }
         }
+        $attributes = $bundle['message'] ?? [];
+        $fields = $payload->keyMap->getAttributes();
+        if ($fields) {
+            if (!$message instanceof EncryptedProtocolMessageInterface) {
+                throw new ProtocolException('Unexpected encryption key for ' . $expectedAction);
+            }
+            if (array_diff($fields, array_keys($attributes))) {
+                throw new ProtocolException('Unexpected encryption key for ' . $expectedAction);
+            }
+            if (in_array('time', $fields, true)) {
+                throw new ProtocolException('Unexpected encryption key for ' . $expectedAction);
+            }
+        }
+        foreach (Payload::encryptedFields($expectedAction, $attributes) as $field) {
+            if (!$payload->keyMap->getKey($field)) {
+                throw new ProtocolException('Missing encryption key for ' . $field);
+            }
+        }
         $keyWrapping = new KeyWrapping($this->config);
 
         $leaf = MerkleLeaf::fromPayload(
             $payload,
-            $this->config()->getSigningKeys()->secretKey,
-            $keyWrapping->hpkeWrapSymmetricKeys($payload->keyMap)
+            $this->config()->getSigningKeys(),
+            $payload->keyMap->isEmpty()
+                ? null
+                : $keyWrapping->hpkeWrapSymmetricKeys($payload->keyMap)
         );
 
         $result = null;
-        $cb = function () use (&$result, $leaf, $payload, $callback) {
+        $acceptedRoot = null;
+        $cb = function (string $root) use (&$acceptedRoot, &$result, $leaf, $payload, $callback, $keyWrapping) {
+            $acceptedRoot = $root;
             $result = $callback($leaf, $payload);
+            if ($result === false) {
+                throw new ProtocolException('Action did not apply to the current state');
+            }
+            if (!$payload->keyMap->isEmpty()) {
+                $keyWrapping->rewrapSymmetricKeys($root, $payload->keyMap);
+            }
         };
         if (new MerkleState($this->config())->insertLeaf($leaf, $cb)) {
-            if ($this->config()->getDb()->inTransaction()) {
-                $this->config()->getDb()->commit();
-            }
+            $payload->acceptedRoot = $acceptedRoot;
             return $result;
-        }
-        // Before we do any insets, we should make sure we're not in a dangling transaction:
-        if ($this->config()->getDb()->inTransaction()) {
-            if ($this->config()->getDb()->getDriver() === 'sqlite') {
-                $this->config()->getDb()->exec('END TRANSACTION');
-            }
-            $this->config()->getDb()->rollBack();
         }
         throw new TableException('Could not insert new leaf');
     }
 
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws InvalidArgumentException
-     * @throws NetworkException
      * @throws ProtocolException
-     * @throws SodiumException
      */
     protected function explicitOuterActorCheck(string $expected, string $given): void
     {
         if (hash_equals($expected, $given)) {
             return;
         }
-        $wf = $this->webfinger();
-        $canonicalExpected = $wf->canonicalize($expected);
-        $canonicalGiven = $wf->canonicalize($given);
-        if (hash_equals($canonicalExpected, $canonicalGiven)) {
-            return;
-        }
+        // Both identities were canonicalized before admission.
         throw new ProtocolException('Actor confusion attack detected and prevented');
     }
 }

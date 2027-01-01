@@ -17,10 +17,11 @@
   "type": "project",
   "require": {
     "php": "^8.4",
+    "ext-curl": "*",
     "ext-pdo": "*",
     "ext-json": "*",
     "ext-sodium": "*",
-    "fedi-e2ee/pkd-crypto": "^0.44|1",
+    "fedi-e2ee/pkd-crypto": "^0.45|^1",
     "fedi-e2ee/pkd-extensions": "^0.2|^1",
     "guzzlehttp/guzzle": "^7",
     "laminas/laminas-diactoros": "^3",
@@ -46,7 +47,7 @@
     "phpstan/phpstan": "^2.1",
     "phpunit/phpunit": "^12",
     "soatok/code-style": ">= 0",
-    "vimeo/psalm": "^6.15"
+    "vimeo/psalm": "^7"
   },
   "config": {
     "allow-plugins": {

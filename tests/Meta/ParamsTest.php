@@ -20,12 +20,37 @@ class ParamsTest extends TestCase
         $this->assertSame('pubkeydir', $params->actorUsername);
         $this->assertSame('pubkeydir', $params->getActorUsername());
         $this->assertSame('localhost', $params->hostname);
+        $this->assertSame('https://localhost', $params->logUrl);
         $this->assertSame('localhost', $params->getHostname());
         $this->assertSame('', $params->cacheKey);
         $this->assertSame('', $params->getCacheKey());
         $this->assertSame(60, $params->httpCacheTtl);
         $this->assertSame(60, $params->getHttpCacheTtl());
         $this->assertSame(true, $params->getBurnDownEnabled());
+    }
+
+    public function testExplicitLogUrl(): void
+    {
+        $params = new Params(hostname: 'example.com', logUrl: 'https://example.org/log');
+        $this->assertSame('https://example.org/log', $params->logUrl);
+    }
+
+    public function testLogUrlWithPort(): void
+    {
+        $url = 'https://example.org:8443/logs/first:/second';
+        $this->assertSame($url, new Params(logUrl: $url)->logUrl);
+    }
+
+    public function testInsecureLogUrl(): void
+    {
+        $this->expectException(DependencyException::class);
+        new Params(hostname: 'example.com', logUrl: 'http://example.org/log');
+    }
+
+    public function testInvalidLogUrl(): void
+    {
+        $this->expectException(DependencyException::class);
+        new Params(hostname: 'example.com', logUrl: 'https://exampledotcom://foo/bar');
     }
 
     public function testInvalidHashAlgo(): void
@@ -37,7 +62,7 @@ class ParamsTest extends TestCase
 
     public function testValidHashAlgo(): void
     {
-        $this->assertInstanceOf(Params::class, new Params(hashAlgo: 'sha512'));
+        $this->assertInstanceOf(Params::class, new Params(hashAlgo: 'sha256'));
     }
 
     public function testOtpMaxLifeTooSmall(): void
@@ -105,7 +130,7 @@ class ParamsTest extends TestCase
     public function testInvalidHostname(): void
     {
         $this->expectException(DependencyException::class);
-        $this->expectExceptionMessage('Hostname is not valid');
+        $this->expectExceptionMessage('Expected a canonical HTTPS log URL');
         new Params(hostname: 'invalid_hostname');
     }
 
@@ -117,7 +142,7 @@ class ParamsTest extends TestCase
     public function testConstructorExplicit(): void
     {
         $params = new Params(
-            hashAlgo: 'sha512',
+            hashAlgo: 'sha256',
             otpMaxLife: 30,
             actorUsername: 'alice',
             hostname: 'example.com',
@@ -125,7 +150,7 @@ class ParamsTest extends TestCase
             httpCacheTtl: 100,
             serverAllowsBurnDown: false,
         );
-        $this->assertSame('sha512', $params->hashAlgo);
+        $this->assertSame('sha256', $params->hashAlgo);
         $this->assertSame(30, $params->otpMaxLife);
         $this->assertSame('alice', $params->actorUsername);
         $this->assertSame('example.com', $params->hostname);

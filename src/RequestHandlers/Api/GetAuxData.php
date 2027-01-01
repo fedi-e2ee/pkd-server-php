@@ -2,33 +2,22 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException
-};
-use DateMalformedStringException;
+use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
 use FediE2EE\PKDServer\{
     Exceptions\CacheException,
     Exceptions\DependencyException,
     Exceptions\TableException,
     Meta\Route,
     Redirect,
-    Traits\ReqTrait
+    Traits\SnapshotTrait
 };
 use FediE2EE\PKDServer\Tables\{
     Actors,
-    AuxData
+    AuxData,
+    MerkleState
 };
 use JsonException as BaseJsonException;
 use Override;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
@@ -41,7 +30,7 @@ use function is_null, urlencode;
 
 class GetAuxData implements RequestHandlerInterface
 {
-    use ReqTrait;
+    use SnapshotTrait;
 
     protected Actors $actorsTable;
     protected AuxData $auxDataTable;
@@ -69,16 +58,8 @@ class GetAuxData implements RequestHandlerInterface
     /**
      * @api
      *
-     * @throws ArrayKeyException
      * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
      * @throws NotImplementedException
      * @throws SodiumException
      * @throws TableException
@@ -106,19 +87,27 @@ class GetAuxData implements RequestHandlerInterface
             return (new Redirect('/api/actors/' . urlencode($actorID) . '/auxiliary'))->respond();
         }
 
-        // Ensure actor exists
-        $actor = $this->actorsTable->searchForActor($actorID);
-        if (is_null($actor)) {
-            return $this->error('Actor not found', 404);
-        }
+        return $this->snapshot(function () use ($actorID, $auxDataID) {
+            /** @var MerkleState $log */
+            $log = $this->table('MerkleState');
+            $tree = $log->tree();
+            // Ensure actor exists
+            $actor = $this->actorsTable->searchForActor($actorID);
+            if (is_null($actor)) {
+                return $this->error('Actor not found', 404);
+            }
 
-        // Lookup the auxiliary data
-        $auxData = $this->auxDataTable->getAuxDataById($actor->getPrimaryKey(), (string) $auxDataID);
-        if (empty($auxData)) {
-            return $this->error('Auxiliary data not found', 404);
-        }
-        $auxData['!pkd-context'] = 'fedi-e2ee:v1/api/actor/get-aux';
-        $auxData['actor-id'] = $actorID;
-        return $this->json($auxData);
+            // Lookup the auxiliary data
+            $auxData = $this->auxDataTable->getAuxDataById(
+                $actor->getPrimaryKey(),
+                (string) $auxDataID
+            );
+            if (empty($auxData)) {
+                return $this->error('Auxiliary data not found', 404);
+            }
+            $auxData['!pkd-context'] = 'fedi-e2ee:v1/api/actor/get-aux';
+            $auxData['actor-id'] = $actorID;
+            return $this->json($log->proof($auxData['merkle-root'], $tree) + $auxData);
+        });
     }
 }

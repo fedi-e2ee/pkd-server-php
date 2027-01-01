@@ -7,24 +7,31 @@ use FediE2EE\PKDServer\Exceptions\DependencyException;
 use JsonSerializable;
 use Override;
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use ParagonIE\HPKE\Factory;
-use ParagonIE\HPKE\HPKE as Ciphersuite;
-use ParagonIE\HPKE\HPKEException;
-use ParagonIE\HPKE\Interfaces\EncapsKeyInterface;
-use ParagonIE\HPKE\KEM\PostQuantumKEM;
-use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
-use ParagonIE\PQCrypto\Compat;
+use ParagonIE\HPKE\{
+    Factory,
+    HPKE as Ciphersuite,
+    HPKEException,
+    Interfaces\EncapsKeyInterface,
+    KEM\PostQuantumKEM,
+    KEM\PQKEM\EncapsKey
+};
 use function is_object, json_decode, json_last_error_msg, property_exists;
 
 readonly class RewrapConfig implements JsonSerializable
 {
+    /**
+     * @throws HPKEException
+     */
     public function __construct(
         public string $cs,
         public string $encapsKey,
-    ) {}
+    ) {
+        $this->getCipherSuite();
+    }
 
     /**
      * @throws DependencyException
+     * @throws HPKEException
      */
     public static function from(
         Ciphersuite $cs,
@@ -71,7 +78,11 @@ readonly class RewrapConfig implements JsonSerializable
      */
     public function getCipherSuite(): Ciphersuite
     {
-        return Factory::init($this->cs);
+        $suite = Factory::init($this->cs);
+        if (!$suite->kem instanceof PostQuantumKEM) {
+            throw new DependencyException('Replica rewrapping requires a post-quantum KEM');
+        }
+        return $suite;
     }
 
     /**

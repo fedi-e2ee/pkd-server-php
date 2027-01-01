@@ -2,20 +2,7 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use DateMalformedStringException;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    BundleException,
-    CryptoException,
-    InputException,
-    JsonException as CryptoJsonException,
-    NetworkException,
-    NotImplementedException,
-    ParserException
-};
-use FediE2EE\PKD\Crypto\Protocol\Actions\{
-    AddKey,
-    BurnDown as BurnDownAction
-};
+use DateTimeImmutable;
 use FediE2EE\PKD\Crypto\{
     ActivityPub\WebFinger as CryptoWebFinger,
     AttributeEncryption\AttributeKeyMap,
@@ -24,36 +11,35 @@ use FediE2EE\PKD\Crypto\{
     SecretKey,
     SymmetricKey
 };
+use FediE2EE\PKD\Crypto\Protocol\Actions\{
+    AddKey,
+    BurnDown as BurnDownAction
+};
+use FediE2EE\PKDServer\{
+    AppCache,
+    Math,
+    Meta\Params,
+    Protocol,
+    RequestHandlers\Api\BurnDown,
+    ServerConfig,
+    Table,
+    TableCache,
+    Tests\HttpTestTrait
+};
 use FediE2EE\PKDServer\ActivityPub\{
     ActivityStream,
     WebFinger
 };
-use DateTimeImmutable;
 use FediE2EE\PKDServer\Dependency\{
     EasyDBHandler,
+    SigningKeys,
     WrappedEncryptedRow
 };
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    ConcurrentException,
-    DependencyException,
-    ProtocolException,
-    TableException
+use FediE2EE\PKDServer\Protocol\{
+    KeyWrapping,
+    Payload,
+    RewrapConfig
 };
-use FediE2EE\PKDServer\{
-    AppCache,
-    Meta\Params,
-    Traits\ConfigTrait,
-    Math,
-    Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    Protocol\RewrapConfig,
-    ServerConfig,
-    Table,
-    TableCache,
-};
-use FediE2EE\PKDServer\RequestHandlers\Api\BurnDown;
 use FediE2EE\PKDServer\Tables\{
     Actors,
     MerkleState,
@@ -67,37 +53,23 @@ use FediE2EE\PKDServer\Tables\Records\{
     MerkleLeaf,
     Peer
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\TOTPTrait;
-use GuzzleHttp\Exception\GuzzleException;
-use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
-use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
+use FediE2EE\PKDServer\Traits\{
+    ConfigTrait,
+    TOTPTrait
+};
 use GuzzleHttp\Psr7\{
     Response,
     ServerRequest
 };
-use JsonException;
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\HPKE\HPKEException;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     UsesClass
 };
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
-use Psr\SimpleCache\InvalidArgumentException;
-use Random\RandomException;
 use ReflectionClass;
-use ReflectionException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(BurnDown::class)]
 #[UsesClass(ActivityStream::class)]
@@ -123,6 +95,7 @@ use SodiumException;
 #[UsesClass(RewrapConfig::class)]
 #[UsesClass(Peer::class)]
 #[UsesClass(Params::class)]
+#[UsesClass(SigningKeys::class)]
 class BurnDownTest extends TestCase
 {
     use ConfigTrait;
@@ -130,34 +103,7 @@ class BurnDownTest extends TestCase
     use TOTPTrait;
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws BundleException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws ConcurrentException
-     * @throws CryptoException
-     * @throws CryptoJsonException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -168,34 +114,7 @@ class BurnDownTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws BundleException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws ConcurrentException
-     * @throws CryptoException
-     * @throws CryptoJsonException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testHandleAllowsEd25519HttpSignature(): void
     {
@@ -206,34 +125,7 @@ class BurnDownTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws BundleException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws ConcurrentException
-     * @throws CryptoException
-     * @throws CryptoJsonException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws InputException
-     * @throws InvalidArgumentException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     private function assertSuccessfulBurnDownRequest(
         SecretKey $operatorProtocolKey,
@@ -261,7 +153,7 @@ class BurnDownTest extends TestCase
 
         $this->assertNotInTransaction();
         // 1. Add key for the actor (victim)
-        $latestRoot1 = $merkleState->getLatestRoot();
+        $latestRoot1 = $this->recentRoot($merkleState);
         $addKey1 = new AddKey($canonActor, $actorKey->getPublicKey());
         $akm1 = (new AttributeKeyMap())
             ->addKey('actor', SymmetricKey::generate())
@@ -329,7 +221,12 @@ class BurnDownTest extends TestCase
         $akm3 = (new AttributeKeyMap())
             ->addKey('actor', SymmetricKey::generate())
             ->addKey('operator', SymmetricKey::generate());
-        $bundle3 = $handler->handle($burnDown, $operatorProtocolKey, $akm3, $latestRoot3);
+        $bundle3 = $handler->handle(
+            $burnDown->encrypt($akm3, $latestRoot3),
+            $operatorProtocolKey,
+            $akm3,
+            $latestRoot3
+        );
 
         // OTP is a top-level Bundle field (not part of the signed/encrypted message)
         $bundleData = json_decode($bundle3->toJson(), true);
@@ -352,14 +249,6 @@ class BurnDownTest extends TestCase
         // Note: explicitOuterActorCheck doesn't need WebFinger since operator is already canonical
         $webFinger = new WebFinger($config, $this->getMockClient([
             // HTTP signature verification: JRD lookup for operator
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'subject' => $canonOperator,
-                'links' => [[
-                    'rel' => 'self',
-                    'type' => 'application/activity+json',
-                    'href' => $canonOperator
-                ]]
-            ])),
             // HTTP signature verification: Actor fetch with public key
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
                 '@context' => 'https://www.w3.org/ns/activitystreams',
@@ -407,19 +296,13 @@ class BurnDownTest extends TestCase
 
         // Clean up for test isolation
         $this->clearMerkleStateLock();
-        Handler::setWebFinger(new CryptoWebFinger());
+        Handler::setWebFinger(new CryptoWebFinger($this->getMockClient()));
     }
 
     /**
      * Test that invalid HTTP signature returns false status.
      *
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws InvalidArgumentException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandleInvalidSignature(): void
     {
@@ -443,14 +326,6 @@ class BurnDownTest extends TestCase
 
         // Mock WebFinger to return the CORRECT public key (which won't match the signature)
         $webFinger = new WebFinger($config, $this->getMockClient([
-            new Response(200, ['Content-Type' => 'application/json'], json_encode([
-                'subject' => $canonOperator,
-                'links' => [[
-                    'rel' => 'self',
-                    'type' => 'application/activity+json',
-                    'href' => $canonOperator
-                ]]
-            ])),
             new Response(200, ['Content-Type' => 'application/activity+json'], json_encode([
                 '@context' => 'https://www.w3.org/ns/activitystreams',
                 'id' => $canonOperator,
@@ -469,14 +344,10 @@ class BurnDownTest extends TestCase
         // Handle request - should fail signature verification
         $this->clearOldTransaction($config);
         $response = $burnDownHandler->handle($request);
-        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame(401, $response->getStatusCode());
 
         $body = json_decode($response->getBody()->getContents(), true);
-        $this->assertSame('fedi-e2ee:v1/api/burndown', $body['!pkd-context']);
-        // Verify time field is present and is a string even on failure
-        $this->assertArrayHasKey('time', $body);
-        $this->assertIsString($body['time']);
-        $this->assertFalse($body['status']); // Should fail due to invalid signature
+        $this->assertSame('unauthorized', $body['error']);
 
         $this->clearMerkleStateLock();
     }
@@ -484,38 +355,21 @@ class BurnDownTest extends TestCase
     /**
      * Create an ActivityStream direct message containing protocol content.
      *
-     * @throws DependencyException
-     * @throws RandomException
+     * @throws Throwable
      */
     private function createActivityStream(string $actor, string $protocolContent): string
     {
-        $messageId = 'https://example.com/messages/' . bin2hex(random_bytes(16));
-        $pkdServer = $this->config()->getParams()->hostname;
-
         return json_encode([
-            '@context' => 'https://www.w3.org/ns/activitystreams',
-            'id' => $messageId,
-            'type' => 'Create',
+            '!pkd-context' => 'fedi-e2ee:v1-plaintext-message',
             'actor' => $actor,
-            'object' => [
-                'id' => $messageId . '/object',
-                'type' => 'Note',
-                'attributedTo' => $actor,
-                'to' => ['https://' . $pkdServer . '/actor'],
-                'content' => json_encode([
-                    '!pkd-context' => 'fedi-e2ee:v1-plaintext-message',
-                    'actor' => $actor,
-                    'plaintext-message' => $protocolContent
-                ])
-            ]
+            'message' => $protocolContent,
         ], JSON_UNESCAPED_SLASHES);
     }
 
     /**
      * Create an HTTP request with valid RFC 9421 signature.
      *
-     * @throws NotImplementedException
-     * @throws SodiumException
+     * @throws Throwable
      */
     private function createSignedRequest(
         string $uri,
@@ -527,7 +381,8 @@ class BurnDownTest extends TestCase
             'POST',
             $uri,
             [
-                'Content-Type' => 'application/activity+json',
+                'Content-Type' => 'application/json',
+                'Content-Digest' => 'sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':',
                 'Date' => gmdate('D, d M Y H:i:s') . ' GMT'
             ],
             $body
@@ -537,7 +392,7 @@ class BurnDownTest extends TestCase
         $signed = $signer->sign(
             $signingKey,
             $request,
-            ['@method', '@path', 'content-type', 'date'],
+            ['@method', '@path', 'content-type', 'date', 'content-digest'],
             $keyId
         );
         assert($signed instanceof ServerRequestInterface);

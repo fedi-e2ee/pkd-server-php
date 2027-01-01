@@ -2,7 +2,6 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\Integration;
 
-use Exception;
 use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
     Protocol\Handler,
@@ -14,11 +13,24 @@ use FediE2EE\PKD\Crypto\Protocol\Actions\{
     AddAuxData,
     AddKey
 };
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    JsonException,
-    NotImplementedException,
-    ParserException
+use FediE2EE\PKDServer\{
+    ActivityPub\WebFinger,
+    AppCache,
+    Math,
+    Meta\Params,
+    Protocol,
+    Protocol\KeyWrapping,
+    Protocol\Payload,
+    ServerConfig,
+    Table,
+    TableCache,
+    Tests\HttpTestTrait,
+    Traits\ConfigTrait
+};
+use FediE2EE\PKDServer\Dependency\{
+    HPKE,
+    SigningKeys,
+    WrappedEncryptedRow
 };
 use FediE2EE\PKDServer\RequestHandlers\Api\{
     Actor,
@@ -33,25 +45,6 @@ use FediE2EE\PKDServer\RequestHandlers\Api\{
     Revoke,
     ServerPublicKey
 };
-use FediE2EE\PKDServer\{
-    ActivityPub\WebFinger,
-    AppCache,
-    Dependency\WrappedEncryptedRow,
-    Math,
-    Meta\Params,
-    Protocol,
-    Protocol\KeyWrapping,
-    Protocol\Payload,
-    ServerConfig,
-    Table,
-    TableCache
-};
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    TableException,
-};
 use FediE2EE\PKDServer\Tables\{
     Actors,
     AuxData,
@@ -64,28 +57,16 @@ use FediE2EE\PKDServer\Tables\Records\{
     ActorKey,
     MerkleLeaf
 };
-use FediE2EE\PKDServer\Tests\HttpTestTrait;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
+use GuzzleHttp\Psr7\Response;
+use ParagonIE\HPKE\KEM\PQKEM\EncapsKey;
 use PHPUnit\Framework\Attributes\{
     After,
     CoversClass,
     UsesClass
 };
-use Mdanter\Ecc\Exception\InsecureCurveException;
-use ParagonIE\Certainty\Exception\CertaintyException;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\HPKE\HPKEException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
-use GuzzleHttp\Psr7\Response;
-use ReflectionException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(Actor::class)]
 #[CoversClass(Extensions::class)]
@@ -117,11 +98,16 @@ use SodiumException;
 #[UsesClass(WebFinger::class)]
 #[UsesClass(WrappedEncryptedRow::class)]
 #[UsesClass(Math::class)]
+#[UsesClass(HPKE::class)]
+#[UsesClass(SigningKeys::class)]
 class ApiTest extends TestCase
 {
     use ConfigTrait;
     use HttpTestTrait;
 
+    /**
+     * @throws Throwable
+     */
     public function setUp(): void
     {
         $this->config = $this->getConfig();
@@ -138,23 +124,7 @@ class ApiTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testActorInfo(): void
     {
@@ -174,9 +144,13 @@ class ApiTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -188,7 +162,7 @@ class ApiTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -199,13 +173,13 @@ class ApiTest extends TestCase
         $addAux = new AddAuxData($canonical, 'test', 'test');
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
+        $latestRoot = $merkleState->getLatestRoot();
         $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -236,23 +210,7 @@ class ApiTest extends TestCase
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testActorKeys(): void
     {
@@ -272,9 +230,13 @@ class ApiTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -286,7 +248,7 @@ class ApiTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -313,7 +275,7 @@ class ApiTest extends TestCase
         $this->assertSame('fedi-e2ee:v1/api/actor/get-keys', $body['!pkd-context']);
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertCount(1, $body['public-keys']);
-        $this->assertSame($keypair->getPublicKey()->toString(), $body['public-keys'][0]['public-key']);
+        $this->assertSame(Payload::wireKey($keypair->getPublicKey()), $body['public-keys'][0]['public-key']);
         $keyId = $body['public-keys'][0]['key-id'];
 
         $request = $this->makeGetRequest('/api/actor/' . urlencode($actorId) . '/key/' . $keyId);
@@ -335,28 +297,12 @@ class ApiTest extends TestCase
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertSame('fedi-e2ee:v1/api/actor/key-info', $body['!pkd-context']);
         $this->assertSame($canonical, $body['actor-id']);
-        $this->assertSame($keypair->getPublicKey()->toString(), $body['public-key']);
+        $this->assertSame(Payload::wireKey($keypair->getPublicKey()), $body['public-key']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testActorAuxiliary(): void
     {
@@ -372,9 +318,13 @@ class ApiTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -386,23 +336,24 @@ class ApiTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
         $protocol->addKey($encryptedForServer, $canonical);
 
         // Add aux data
-        $addAux = new AddAuxData($canonical, 'test', 'test-data');
+        $auxId = 'owjIAXLU6qOzNs3BfnF-Domk4isHEqM5eZs6J5KAtjg';
+        $addAux = new AddAuxData($canonical, 'test', 'test-data', $auxId);
         $akm = new AttributeKeyMap()
             ->addKey('actor', SymmetricKey::generate())
-            ->addKey('aux-type', SymmetricKey::generate())
             ->addKey('aux-data', SymmetricKey::generate());
+        $latestRoot = $merkleState->getLatestRoot();
         $encryptedMsg = $addAux->encrypt($akm, $latestRoot);
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -429,7 +380,7 @@ class ApiTest extends TestCase
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertCount(1, $body['auxiliary']);
         $this->assertSame('test', $body['auxiliary'][0]['aux-type']);
-        $auxId = $body['auxiliary'][0]['aux-id'];
+        $this->assertSame($auxId, $body['auxiliary'][0]['aux-id']);
 
         $request = $this->makeGetRequest('/api/actor/' . urlencode($actorId) . '/auxiliary/' . $auxId);
         $request = $request->withAttribute('actor_id', $actorId);
@@ -453,22 +404,19 @@ class ApiTest extends TestCase
         $this->assertSame($canonical, $body['actor-id']);
         $this->assertSame('test', $body['aux-type']);
         $this->assertSame('test-data', $body['aux-data']);
+        $this->assertSame($auxId, $body['aux-id']);
+
+        $legacy = 'umemqals2tvkhmzwzxax44l6b2e2jyrla4jkgolztm5cpeuawy4a';
+        $request = $request->withAttribute('aux_data_id', $legacy);
+        $response = $getAuxDataHandler->handle($request);
+        $this->assertSame(200, $response->getStatusCode());
+        $body = json_decode($response->getBody()->getContents(), true);
+        $this->assertSame($legacy, $body['aux-id']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws CacheException
-     * @throws CertaintyException
-     * @throws CryptoException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ParserException
-     * @throws ProtocolException
-     * @throws ReflectionException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     public function testHistory(): void
     {
@@ -484,9 +432,13 @@ class ApiTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -498,7 +450,7 @@ class ApiTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -533,9 +485,11 @@ class ApiTest extends TestCase
         }
 
         $this->assertNotInTransaction();
+        $latestRoot = $latestRoot === Table::FIRST_MESSAGE_ROOT
+            ? $config->getParams()->getEmptyTreeRoot()
+            : $latestRoot;
         $request = $this->makeGetRequest('/api/history/since/' . urlencode($latestRoot));
         $request = $request->withAttribute('hash', $latestRoot);
-        $this->assertTrue($sinceHandler->clearCache());
         $response = $sinceHandler->handle($request);
         $this->assertNotInTransaction();
         $this->assertSame(200, $response->getStatusCode());
@@ -564,13 +518,7 @@ class ApiTest extends TestCase
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws InsecureCurveException
-     * @throws HPKEException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testMetaEndpoints(): void
     {
@@ -605,7 +553,7 @@ class ApiTest extends TestCase
     }
 
     /**
-     * @throws Exception
+     * @throws Throwable
      */
     public function testRevoke(): void
     {
@@ -625,9 +573,13 @@ class ApiTest extends TestCase
 
         /** @var MerkleState $merkleState */
         $merkleState = $this->table('MerkleState');
-        $latestRoot = $merkleState->getLatestRoot();
+        $latestRoot = $this->recentRoot($merkleState);
 
         $serverHpke = $config->getHPKE();
+        $encapsKey = $serverHpke->encapsKey;
+        if (!($encapsKey instanceof EncapsKey)) {
+            $this->fail('Not a PQ Encaps Key');
+        }
         $handler = new Handler();
 
         // Add a key
@@ -639,7 +591,7 @@ class ApiTest extends TestCase
         $bundle = $handler->handle($encryptedMsg, $keypair, $akm, $latestRoot);
         $encryptedForServer = $handler->hpkeEncrypt(
             $bundle,
-            $serverHpke->encapsKey,
+            $encapsKey,
             $serverHpke->cs
         );
         $this->assertNotInTransaction();
@@ -651,7 +603,8 @@ class ApiTest extends TestCase
 
         // RevokeKeyThirdParty uses a minimal bundle: just action + revocation-token
         $revokeJson = json_encode([
-            'action' => 'RevokeKeyThirdParty',
+            '!pkd-context' => 'fedi-e2ee:v1/api/revoke',
+            'current-time' => (string) time(),
             'revocation-token' => $token,
         ]);
 

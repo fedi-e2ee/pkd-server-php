@@ -2,14 +2,9 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\RequestHandlers\Api;
 
-use FediE2EE\PKD\Crypto\Exceptions\{
-    JsonException,
-    NotImplementedException
-};
 use FediE2EE\PKDServer\{
     AppCache,
     Dependency\WrappedEncryptedRow,
-    Exceptions\DependencyException,
     Math,
     Protocol\KeyWrapping,
     Protocol\Payload,
@@ -39,12 +34,10 @@ use PHPUnit\Framework\Attributes\{
     UsesClass
 };
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use PHPUnit\Framework\MockObject\Exception as MockException;
 use PHPUnit\Framework\TestCase;
-use Random\RandomException;
 use ReflectionClass;
 use ReflectionException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(HistoryCosign::class)]
 #[UsesClass(AppCache::class)]
@@ -86,11 +79,7 @@ class HistoryCosignTest extends TestCase
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testRejectsGetRequest(): void
     {
@@ -105,16 +94,12 @@ class HistoryCosignTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('POST', $body['error']);
+        $this->assertStringContainsString('POST', $body['message']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testRejectsEmptyHash(): void
     {
@@ -130,16 +115,12 @@ class HistoryCosignTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('hash', strtolower($body['error']));
+        $this->assertStringContainsString('hash', strtolower($body['message']));
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testRejectsWrongContentType(): void
     {
@@ -155,16 +136,12 @@ class HistoryCosignTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('Content-Type', $body['error']);
+        $this->assertStringContainsString('Content-Type', $body['message']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testRejectsEmptyBody(): void
     {
@@ -181,16 +158,12 @@ class HistoryCosignTest extends TestCase
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertIsArray($body);
         $this->assertArrayHasKey('error', $body);
-        $this->assertSame('Empty body provided', $body['error']);
+        $this->assertSame('Empty body provided', $body['message']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testRejectsInvalidJson(): void
     {
@@ -206,16 +179,12 @@ class HistoryCosignTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('JSON', $body['error']);
+        $this->assertStringContainsString('JSON', $body['message']);
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testRejectsMissingWitness(): void
     {
@@ -234,16 +203,12 @@ class HistoryCosignTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('witness', strtolower($body['error']));
+        $this->assertStringContainsString('witness', strtolower($body['message']));
         $this->assertNotInTransaction();
     }
 
     /**
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testRejectsMissingCosigned(): void
     {
@@ -262,19 +227,12 @@ class HistoryCosignTest extends TestCase
         $this->assertSame(400, $response->getStatusCode());
         $body = json_decode($response->getBody()->getContents(), true);
         $this->assertArrayHasKey('error', $body);
-        $this->assertStringContainsString('cosigned', strtolower($body['error']));
+        $this->assertStringContainsString('cosigned', strtolower($body['message']));
         $this->assertNotInTransaction();
     }
 
     /**
-     * @return void
-     * @throws DependencyException
-     * @throws JsonException
-     * @throws MockException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws ReflectionException
-     * @throws SodiumException
+     * @throws Throwable
      */
     #[AllowMockObjectsWithoutExpectations]
     public function testSuccessfulCosign(): void

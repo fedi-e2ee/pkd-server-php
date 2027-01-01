@@ -4,10 +4,9 @@ namespace FediE2EE\PKDServer\RequestHandlers\ActivityPub;
 
 use GuzzleHttp\Exception\GuzzleException;
 use FediE2EE\PKD\Crypto\Exceptions\{
-    JsonException,
+    CryptoException,
     NetworkException,
-    NotImplementedException
-};
+    NotImplementedException};
 use FediE2EE\PKDServer\{
     Exceptions\DependencyException,
     Meta\Route,
@@ -17,7 +16,10 @@ use FediE2EE\PKDServer\{
 use JsonException as BaseJsonException;
 use Override;
 use ParagonIE\Certainty\Exception\CertaintyException;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use Psr\Http\Server\RequestHandlerInterface;
+use Random\RandomException;
 use Psr\Http\Message\{
     ServerRequestInterface,
     ResponseInterface
@@ -33,9 +35,13 @@ class Finger implements RequestHandlerInterface
     /**
      * @throws BaseJsonException
      * @throws CertaintyException
+     * @throws CryptoException
      * @throws DependencyException
      * @throws GuzzleException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
      */
     #[Route("/.well-known/webfinger")]

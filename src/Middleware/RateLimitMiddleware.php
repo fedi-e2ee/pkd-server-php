@@ -7,10 +7,14 @@ use FediE2EE\PKDServer\Exceptions\{
     DependencyException,
     FetchException,
     ProtocolException,
-    RateLimitException,
+    RateLimitException
 };
 use FediE2EE\PKD\Crypto\Exceptions\HttpSignatureException;
-use FediE2EE\PKDServer\Interfaces\LimitingHandlerInterface;
+use FediE2EE\PKDServer\Interfaces\{
+    LimitingHandlerInterface,
+    RateLimitInterface
+};
+use FediE2EE\PKDServer\RequestHandlers\ErrorResponse;
 use FediE2EE\PKDServer\ServerConfig;
 use Override;
 use Psr\Http\Message\{
@@ -40,27 +44,11 @@ class RateLimitMiddleware implements MiddlewareInterface
         return $this->config;
     }
 
-    /**
-     * Pre-process the request BEFORE it reaches the request handler.
-     *
-     * If there is no rate-limiting implementation enabled, just handle the request.
-     * If there is rate-limiting enabled, this will either:
-     *
-     * 1. Throw a RateLimitException if you are being rate-limited.
-     * 2. Wrap request handling in a try/catch which increases rate-limiting penalties when
-     *    an uncaught exception occurs.
-     *
-     * If a RateLimitException occurs, it will be handled by public/index.php and the request
-     * never actually reaches the RequestHandler.
-     *
-     * @throws RateLimitException
-     */
     #[Override]
     public function process(
         ServerRequestInterface $request,
         RequestHandlerInterface $handler
     ): ResponseInterface {
-        // Load the configured rate-limiting implementation here:
         try {
             $rateLimit = $this->getConfig()->getRateLimit();
         } catch (DependencyException) {
@@ -76,30 +64,24 @@ class RateLimitMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        // /** @var RequestHandlerInterface & LimitingHandlerInterface $handler */
-        // Check if this IP is currently penalized
-        $subnet = $rateLimit->getRequestSubnet($request);
-        $rateLimit->enforceRateLimit($request, $handler);
-        $enforce = $handler->getEnabledRateLimits();
-
-        // Call handler and detect failures:
         try {
-            return $handler->handle($request);
-        } catch (HttpSignatureException | ActivityPubException | FetchException | ProtocolException $e) {
-            $rateLimit->recordPenalty('ip', $subnet);
-            if ($rateLimit->shouldEnforce('actor') && in_array('actor', $enforce, true)) {
-                $actor = $rateLimit->getRequestActor($request);
-                if (!is_null($actor)) {
-                    $rateLimit->recordPenalty('actor', $actor);
-                }
-            }
-            if ($rateLimit->shouldEnforce('domain') && in_array('domain', $enforce, true)) {
-                $domain = $rateLimit->getRequestDomain($request);
-                if (!is_null($domain)) {
-                    $rateLimit->recordPenalty('domain', $domain);
-                }
-            }
-            throw new RateLimitException($e->getMessage(), $e->getCode(), $e);
+            $rateLimit->enforceRateLimit($request, $handler);
+        } catch (RateLimitException $ex) {
+            return (new ErrorResponse($this->getConfig()))->fromException($ex);
         }
+
+        $subnet = $rateLimit->getRequestSubnet($request);
+        try {
+            $request = $request->withAttribute(RateLimitInterface::class, $rateLimit);
+            $response = $handler->handle($request);
+        } catch (HttpSignatureException | ActivityPubException | FetchException | ProtocolException $ex) {
+            $rateLimit->recordPenalty('ip', $subnet);
+            throw $ex;
+        }
+
+        if (in_array($response->getStatusCode(), [400, 401, 403, 406], true)) {
+            $rateLimit->recordPenalty('ip', $subnet);
+        }
+        return $response;
     }
 }

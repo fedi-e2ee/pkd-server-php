@@ -25,7 +25,7 @@ Namespace: `FediE2EE\PKDServer\Scheduled`
 
 ### Methods
 
-#### [`__construct`](../../../src/Scheduled/ASQueue.php#L56-L65)
+#### [`__construct`](../../../src/Scheduled/ASQueue.php#L65-L74)
 
 Returns `void`
 
@@ -35,17 +35,11 @@ Returns `void`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`run`](../../../src/Scheduled/ASQueue.php#L77-L112)
+#### [`run`](../../../src/Scheduled/ASQueue.php#L76-L103)
 
 Returns `void`
 
-ASQueue::run() is a very dumb method.
-
-All this method does is grab the unprocessed messages, order them, decode them, and then pass them onto Protocol::process(). The logic is entirely contained to Protocol and the Table classes.
-
-**Throws:** `DependencyException`
-
-#### [`appCache`](../../../src/Scheduled/ASQueue.php#L46-L49)
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -56,7 +50,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Scheduled/ASQueue.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -66,7 +60,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Scheduled/ASQueue.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -74,13 +68,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Scheduled/ASQueue.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Scheduled/ASQueue.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -90,7 +84,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Scheduled/ASQueue.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -100,7 +94,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Scheduled/ASQueue.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -108,7 +102,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Scheduled/ASQueue.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -118,7 +112,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Scheduled/ASQueue.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -128,7 +122,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Scheduled/ASQueue.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -136,7 +130,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Scheduled/ASQueue.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -146,7 +140,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Scheduled/ASQueue.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -156,7 +150,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Scheduled/ASQueue.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -167,7 +161,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Scheduled/ASQueue.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -176,7 +170,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Scheduled/ASQueue.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -186,7 +180,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Scheduled/ASQueue.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -196,7 +190,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Scheduled/ASQueue.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -214,8 +208,6 @@ static · Returns `string`
 
 **File:** [`src/Scheduled/Witness.php`](../../../src/Scheduled/Witness.php)
 
-Perform witness co-signatures for third-porty Public Key Directory instances.
-
 **Uses:** `FediE2EE\PKDServer\Traits\ConfigTrait`
 
 ### Properties
@@ -226,33 +218,67 @@ Perform witness co-signatures for third-porty Public Key Directory instances.
 
 ### Methods
 
-#### [`__construct`](../../../src/Scheduled/Witness.php#L80-L117)
+#### [`__construct`](../../../src/Scheduled/Witness.php#L49-L53)
 
 Returns `void`
 
 **Parameters:**
 
-- `$config`: `?FediE2EE\PKDServer\ServerConfig`
+- `$config`: `FediE2EE\PKDServer\ServerConfig`
+- `$http`: `?GuzzleHttp\Client` = null
 
-**Throws:** `CacheException`, `DependencyException`, `TableException`
-
-#### [`run`](../../../src/Scheduled/Witness.php#L124-L136)
+#### [`run`](../../../src/Scheduled/Witness.php#L73-L84)
 
 Returns `void`
 
-**Throws:** `CryptoException`, `DateMalformedStringException`, `SodiumException`
+**Throws:** `CacheException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `SodiumException`, `TableException`
 
-#### [`getHashesSince`](../../../src/Scheduled/Witness.php#L745-L762)
+#### [`keyHints`](../../../src/Scheduled/Witness.php#L135-L162)
 
 Returns `array`
 
 **Parameters:**
 
 - `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$actorId`: `string`
 
-**Throws:** `CryptoException`, `GuzzleException`, `HttpSignatureException`, `JsonException`, `NotImplementedException`, `ProtocolException`, `SodiumException`
+**Throws:** `BaseJsonException`, `CryptoException`, `GuzzleException`, `HttpSignatureException`, `MLDSAInternalException`, `NotImplementedException`, `ProtocolException`, `SodiumException`
 
-#### [`appCache`](../../../src/Scheduled/Witness.php#L46-L49)
+#### [`getHashesSince`](../../../src/Scheduled/Witness.php#L169-L176)
+
+Returns `array`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$cursor`: `?string` = null
+
+**Throws:** `ProtocolException`
+
+#### [`disclose`](../../../src/Scheduled/Witness.php#L188-L210)
+
+Returns `array`
+
+Recheck source disclosures on every replay. Only encrypted records are durable.
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+- `$record`: `array`
+
+**Throws:** `BaseJsonException`, `ProtocolException`, `SodiumException`
+
+#### [`replay`](../../../src/Scheduled/Witness.php#L226-L251)
+
+Returns `FediE2EE\PKDServer\Protocol\ReplayState`
+
+**Parameters:**
+
+- `$peer`: `FediE2EE\PKDServer\Tables\Records\Peer`
+
+**Throws:** `BaseJsonException`, `BundleException`, `CryptoException`, `DateMalformedStringException`, `DependencyException`, `InputException`, `JsonException`, `MLDSAInternalException`, `NotImplementedException`, `ProtocolException`, `SodiumException`, `TableException`
+
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -263,7 +289,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Scheduled/Witness.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -273,7 +299,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Scheduled/Witness.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -281,13 +307,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Scheduled/Witness.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Scheduled/Witness.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -297,7 +323,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Scheduled/Witness.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -307,7 +333,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Scheduled/Witness.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -315,7 +341,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Scheduled/Witness.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -325,7 +351,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Scheduled/Witness.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -335,7 +361,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Scheduled/Witness.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -343,7 +369,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Scheduled/Witness.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -353,7 +379,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Scheduled/Witness.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -363,7 +389,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Scheduled/Witness.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -374,7 +400,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Scheduled/Witness.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -383,7 +409,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Scheduled/Witness.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -393,7 +419,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Scheduled/Witness.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -403,7 +429,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Scheduled/Witness.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 

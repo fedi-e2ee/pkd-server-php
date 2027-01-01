@@ -6,10 +6,13 @@ use DateInterval;
 use DateMalformedIntervalStringException;
 use DateMalformedStringException;
 use DateTimeImmutable;
+use Exception;
 use FediE2EE\PKD\Crypto\Exceptions\InputException;
 use FediE2EE\PKDServer\Interfaces\RateLimitStorageInterface;
-use FediE2EE\PKDServer\RateLimit\DefaultRateLimiting;
-use FediE2EE\PKDServer\RateLimit\RateLimitData;
+use FediE2EE\PKDServer\RateLimit\{
+    DefaultRateLimiting,
+    RateLimitData
+};
 use JsonException;
 use PhpFuzzer\Config;
 use TypeError;
@@ -203,7 +206,7 @@ $config->setTarget(function (string $input) use ($memoryStorage): void {
         $rateLimiter->shouldEnforce($input);
         // If we got here with an unknown type, it's unexpected
         assert(in_array($input, ['ip', 'actor', 'domain'], true));
-    } catch (\Exception) {
+    } catch (Exception) {
         // Expected for unknown types
     }
 });

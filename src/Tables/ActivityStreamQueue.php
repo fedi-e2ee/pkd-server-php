@@ -7,10 +7,13 @@ use FediE2EE\PKDServer\ActivityPub\ActivityStream;
 use FediE2EE\PKDServer\Dependency\WrappedEncryptedRow;
 use FediE2EE\PKDServer\Exceptions\ActivityPubException;
 use FediE2EE\PKDServer\Table;
+use JsonException;
 use Override;
 
 class ActivityStreamQueue extends Table
 {
+    private const int MAX_PENDING = 1000;
+
     #[Override]
     public function getCipher(): WrappedEncryptedRow
     {
@@ -38,17 +41,25 @@ class ActivityStreamQueue extends Table
     }
 
     /**
+     * @param array<string, string> $identifiers
      * @throws ActivityPubException
+     * @throws JsonException
      */
-    public function insert(ActivityStream $as): int
+    public function insert(ActivityStream $as, array $identifiers = []): ?int
     {
         $this->db->beginTransaction();
         $nextPrimaryKey = $this->getNextPrimaryKey();
+        $pending = $this->db->cell('SELECT COUNT(*) FROM pkd_activitystream_queue WHERE NOT processed');
+        if ($pending >= self::MAX_PENDING) {
+            $this->db->rollBack();
+            return null;
+        }
         $this->db->insert(
             'pkd_activitystream_queue',
             [
                 'queueid' => $nextPrimaryKey,
                 'message' => (string) $as,
+                'rate_limits' => self::jsonEncode($identifiers),
                 'processed' => false,
                 'successful' => false,
             ]

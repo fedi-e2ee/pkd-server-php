@@ -2,6 +2,14 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tables;
 
+use DateMalformedStringException;
+use DateTimeImmutable;
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    Enums\ProtocolVersion,
+    PublicKey,
+    Revocation
+};
 use FediE2EE\PKD\Crypto\Exceptions\{
     BundleException,
     CryptoException,
@@ -10,46 +18,48 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
-    Actions\AddKey,
-    Actions\BurnDown,
-    Actions\Checkpoint,
-    Actions\Fireproof,
-    Actions\MoveIdentity,
-    Actions\RevokeKey,
-    Actions\RevokeKeyThirdParty,
-    Actions\UndoFireproof,
     Bundle,
+    LogEntry
 };
-use DateMalformedStringException;
-use DateTimeImmutable;
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
-use PDOException;
-use FediE2EE\PKD\Crypto\{
-    PublicKey,
-    Revocation
+use FediE2EE\PKD\Crypto\Protocol\Actions\{
+    AddKey,
+    BurnDown,
+    Checkpoint,
+    Fireproof,
+    MoveIdentity,
+    RevokeKey,
+    RevokeKeyThirdParty,
+    UndoFireproof
 };
-use FediE2EE\PKDServer\Dependency\WrappedEncryptedRow;
+use FediE2EE\PKDServer\{
+    Dependency\WrappedEncryptedRow,
+    Protocol\Payload,
+    Table
+};
 use FediE2EE\PKDServer\Exceptions\{
     CacheException,
     ConcurrentException,
     DependencyException,
+    DuplicateRevocation,
+    InvalidTotpException,
     ProtocolException,
     TableException
 };
-use FediE2EE\PKDServer\Protocol\Payload;
-use FediE2EE\PKDServer\Table;
 use FediE2EE\PKDServer\Tables\Records\{
     ActorKey,
     MerkleLeaf
 };
-use GuzzleHttp\Exception\GuzzleException;
-use ParagonIE\Certainty\Exception\CertaintyException;
+use ParagonIE\HPKE\HPKEException;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use FediE2EE\PKDServer\Traits\{
     ProtocolMethodTrait,
     TOTPTrait
 };
+use GuzzleHttp\Exception\GuzzleException;
 use JsonException as BaseJsonException;
 use Override;
+use ParagonIE\Certainty\Exception\CertaintyException;
 use ParagonIE\CipherSweet\BlindIndex;
 use ParagonIE\CipherSweet\Exception\{
     ArrayKeyException,
@@ -60,8 +70,10 @@ use ParagonIE\CipherSweet\Exception\{
 };
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\EasyDB\EasyStatement;
+use PDOException;
 use Psr\SimpleCache\InvalidArgumentException;
 use Random\RandomException;
+use RangeException;
 use SodiumException;
 use TypeError;
 use function array_any, hash_equals, is_array, is_null, is_string, json_decode, random_bytes;
@@ -139,18 +151,20 @@ class PublicKeys extends Table
             LEFT JOIN pkd_merkle_leaves mli ON mli.merkleleafid = pk.insertleaf
             LEFT JOIN pkd_merkle_leaves mlr ON mlr.merkleleafid = pk.revokeleaf
             WHERE
-                pk.actorid = ? AND pk.key_id = ?",
+                pk.actorid = ? AND pk.key_id = ? AND pk.trusted",
             $actorPrimaryKey,
             $keyID
         );
         if (empty($row)) {
             return [];
         }
+        $row = self::assertArray($row);
         $decrypted = $this->getCipher()->decryptRow(self::rowToStringArray($row));
-        $insertTime = (string) new DateTimeImmutable(self::decryptedString($decrypted, 'inserttime'))->getTimestamp();
-        $revokeTimeValue = $decrypted['revoketime'] ?? null;
-        $revokeTime = is_string($revokeTimeValue) && !empty($revokeTimeValue)
-            ? (string) new DateTimeImmutable($revokeTimeValue)->getTimestamp()
+        $insertTime = (string) new DateTimeImmutable(
+            self::decryptedString($decrypted, 'inserttime')
+        )->getTimestamp();
+        $revokeTime = is_string($row['revoketime'])
+            ? (string) new DateTimeImmutable($row['revoketime'])->getTimestamp()
             : null;
         $inclusionProof = json_decode(
             self::decryptedString($decrypted, 'inclusionproof'),
@@ -165,7 +179,7 @@ class PublicKeys extends Table
         return [
             'merkle-root' => $decrypted['insertmerkleroot'],
             'public-key' => $decrypted['publickey'],
-            'revoked-root' => $decrypted['revokemerkleroot'],
+            'revoke-root' => $row['revokemerkleroot'],
             'created' => $insertTime,
             'revoked' => $revokeTime,
             'inclusion-proof' => $inclusionProof,
@@ -279,27 +293,28 @@ class PublicKeys extends Table
         ) as $row) {
             $rowArray = self::rowToStringArray($row);
             $decrypt = $this->getCipher()->decryptRow($rowArray);
-            if (empty($keyId) || hash_equals($rowArray['key_id'] ?? '', $keyId)) {
-                $insertTime = new DateTimeImmutable(self::decryptedString($decrypt, 'inserttime'))->getTimestamp();
-                $inclusionProof = json_decode(
-                    self::decryptedString($decrypt, 'inclusionproof'),
-                    true,
-                    512,
-                    JSON_THROW_ON_ERROR
-                );
-                if (!is_array($inclusionProof)) {
-                    $inclusionProof = [];
-                }
-
-                $results[] = [
-                    'public-key' => PublicKey::fromString(self::decryptedString($decrypt, 'publickey')),
-                    'actorpublickeyid' => (int) ($rowArray['actorpublickeyid'] ?? 0),
-                    'key-id' => $rowArray['key_id'] ?? '',
-                    'created' => (string) $insertTime,
-                    'merkle-root' => $decrypt['insertmerkleroot'] ?? null,
-                    'inclusion-proof' => $inclusionProof,
-                ];
+            if (!empty($keyId) && !hash_equals($rowArray['key_id'] ?? '', $keyId)) {
+                continue;
             }
+            $insertTime = new DateTimeImmutable(self::decryptedString($decrypt, 'inserttime'))->getTimestamp();
+            $inclusionProof = json_decode(
+                self::decryptedString($decrypt, 'inclusionproof'),
+                true,
+                512,
+                JSON_THROW_ON_ERROR
+            );
+            if (!is_array($inclusionProof)) {
+                $inclusionProof = [];
+            }
+
+            $results[] = [
+                'public-key' => PublicKey::fromString(self::decryptedString($decrypt, 'publickey')),
+                'actorpublickeyid' => (int) ($rowArray['actorpublickeyid'] ?? 0),
+                'key-id' => $rowArray['key_id'] ?? '',
+                'created' => (string) $insertTime,
+                'merkle-root' => $decrypt['insertmerkleroot'] ?? null,
+                'inclusion-proof' => $inclusionProof,
+            ];
         }
         return $results;
     }
@@ -335,10 +350,11 @@ class PublicKeys extends Table
         string $actorName,
         string $keyId = '',
     ): void {
-        $sm = Bundle::fromJson($rawJson)->toSignedMessage();
+        $input = Payload::signatureInput($rawJson);
+        $signature = Base64UrlSafe::decodeNoPadding(self::jsonDecode($rawJson)['signature']);
         $anySignatureIsValid = array_any(
             $this->getPublicKeysFor($actorName, $keyId),
-            fn (array $row) => $sm->verify($row['public-key'])
+            fn (array $row) => $row['public-key']->verify($signature, $input)
         );
         if (!$anySignatureIsValid) {
             throw new ProtocolException('Invalid signature');
@@ -352,13 +368,7 @@ class PublicKeys extends Table
         string $actorId,
         string $operatorId,
     ): void {
-        $actorDomain = self::parseUrlHost($actorId);
-        $operatorDomain = self::parseUrlHost($operatorId);
-        if (
-            is_null($actorDomain)
-            || is_null($operatorDomain)
-            || !hash_equals($actorDomain, $operatorDomain)
-        ) {
+        if (!Payload::sameOrigin($actorId, $operatorId)) {
             throw new ProtocolException(
                 'Operator must be on the same instance as the target actor'
             );
@@ -387,23 +397,29 @@ class PublicKeys extends Table
         }
         $totp = $totpTable->getTotpByDomain($domain);
         if (!$totp) {
-            throw new ProtocolException('No TOTP secret enrolled for this domain');
+            return;
         }
-        $ts = $this->verifyTOTP($totp['secret'], $otp);
+        $ts = $this->verifyTOTP($totp['secret'], $otp, time: $this->config()->now());
         if (is_null($ts)) {
-            throw new ProtocolException('Invalid TOTP code');
+            throw new InvalidTotpException('Invalid TOTP code', $domain);
         }
         if ($ts <= $totp['last_time_step']) {
-            throw new ProtocolException('TOTP code already used');
+            throw new InvalidTotpException('TOTP code already used', $domain);
         }
         $totpTable->updateLastTimeStep($domain, $ts);
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -420,10 +436,16 @@ class PublicKeys extends Table
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -440,10 +462,17 @@ class PublicKeys extends Table
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws DuplicateRevocation
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -451,19 +480,41 @@ class PublicKeys extends Table
      */
     public function revokeKeyThirdParty(Payload $payload): bool
     {
+        $message = $payload->message;
+        if (!($message instanceof RevokeKeyThirdParty)) {
+            throw new ProtocolException('Invalid message type');
+        }
+
+        // Check the token before signing a leaf or taking the directory write lock.
+        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty-validation-steps
+        //# Validate signature for  `version || REVOCATION_CONSTANT || public_key`, using `public_key`.
+        try {
+            $revocation = new Revocation();
+            [$subject, $signed, $signature] = $revocation->decode($message->getRevocationToken());
+            $subject->verifyThrow($signature, $signed);
+        } catch (CryptoException|MLDSAInternalException|RangeException|SodiumException $ex) {
+            throw new ProtocolException('Invalid revocation token', 0, $ex);
+        }
+
         return $this->protocolMethod(
             $payload,
             'RevokeKeyThirdParty',
-            fn (MerkleLeaf $leaf, Payload $payload) => $this->revokeKeyThirdPartyCallback($leaf, $payload),
+            fn (MerkleLeaf $leaf) => $this->revokeKeyThirdPartyCallback($leaf, $subject),
             self::ENCRYPTION_DISALLOWED
         );
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -487,18 +538,16 @@ class PublicKeys extends Table
      * @throws BlindIndexNotFoundException
      * @throws BundleException
      * @throws CacheException
-     * @throws CertaintyException
      * @throws CipherSweetException
      * @throws CryptoException
      * @throws CryptoOperationException
      * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws GuzzleException
      * @throws InputException
-     * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
-     * @throws NetworkException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -518,7 +567,6 @@ class PublicKeys extends Table
 
         // Check the recency of the recent-merkle-root record:
         $recentMerkle = $decoded['recent-merkle-root'];
-        $this->assertRecentMerkleRoot($recentMerkle);
 
         // AddKey is special: It can be self-signed!
         $decrypted = $payload->decrypt($recentMerkle);
@@ -541,7 +589,21 @@ class PublicKeys extends Table
         $sm = Bundle::fromJson($payload->rawJson)->toSignedMessage();
         $signatureIsValid = false;
         $newPublicKey = PublicKey::fromString($actionData['public-key']);
+        LogEntry::assertKeyIsAllowed($newPublicKey);
         $candidatePublicKeys = $this->getPublicKeysFor($actionData['actor']);
+        if ($this->db->exists(
+            'SELECT 1 FROM pkd_revoked_keys WHERE identity_hash = ?',
+            hash('sha256', 'FediPKD1' . $newPublicKey->getBytes())
+        )) {
+            throw new ProtocolException('Key previously enrolled or globally revoked');
+        }
+        if ($this->db->exists(
+            'SELECT 1 FROM pkd_actors_publickeys WHERE actorid = ? AND publickey_hash = ?',
+            $actorId,
+            hash('sha512', $newPublicKey->toString())
+        )) {
+            throw new ProtocolException('Key previously enrolled or globally revoked');
+        }
         if (empty($candidatePublicKeys)) {
             //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#addkey
             //# The first `AddKey` for any given Actor **MUST** be self-signed by the same public key being added.
@@ -550,6 +612,9 @@ class PublicKeys extends Table
             //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#addkey
             //# Every subsequent `AddKey` must be signed by an existing, non-revoked public key.
             foreach ($candidatePublicKeys as $row) {
+                if (isset($decoded['key-id']) && $decoded['key-id'] !== $row['key-id']) {
+                    continue;
+                }
                 if ($sm->verify($row['public-key'])) {
                     // Check if this is a self-signed AddKey (new key == signing key)
                     if (hash_equals($newPublicKey->toString(), $row['public-key']->toString())) {
@@ -606,19 +671,18 @@ class PublicKeys extends Table
      * @throws BlindIndexNotFoundException
      * @throws BundleException
      * @throws CacheException
-     * @throws CertaintyException
      * @throws CipherSweetException
      * @throws CryptoException
      * @throws CryptoOperationException
      * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws GuzzleException
      * @throws InputException
-     * @throws InvalidArgumentException
      * @throws InvalidCiphertextException
-     * @throws NetworkException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
+     * @throws RandomException
      * @throws SodiumException
      * @throws TableException
      */
@@ -629,7 +693,6 @@ class PublicKeys extends Table
 
         // Check the recency of the recent-merkle-root record:
         $recentMerkle = $decoded['recent-merkle-root'];
-        $this->assertRecentMerkleRoot($recentMerkle);
 
         // Get the public key used to sign the protocol message
         $decrypted = $payload->decrypt($recentMerkle);
@@ -675,6 +738,9 @@ class PublicKeys extends Table
             if ($row['actorpublickeyid'] === $targetRow['actorpublickeyid']) {
                 continue;
             }
+            if (isset($decoded['key-id']) && $decoded['key-id'] !== $row['key-id']) {
+                continue;
+            }
             if ($sm->verify($row['public-key'])) {
                 $signatureIsValid = true;
                 break;
@@ -701,71 +767,24 @@ class PublicKeys extends Table
     //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty
     //# This is a special message type in two ways:
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws ProtocolException
-     * @throws SodiumException
-     * @throws TableException
+     * @throws DuplicateRevocation
      */
-    protected function revokeKeyThirdPartyCallback(MerkleLeaf $leaf, Payload $payload): bool
+    protected function revokeKeyThirdPartyCallback(MerkleLeaf $leaf, PublicKey $subject): bool
     {
-        $message = $payload->message;
-        if (!($message instanceof RevokeKeyThirdParty)) {
-            throw new ProtocolException('Invalid message type');
+        $identity = hash('sha256', 'FediPKD1' . $subject->getBytes());
+        if ($this->db->exists('SELECT 1 FROM pkd_revoked_keys WHERE identity_hash = ?', $identity)) {
+            throw new DuplicateRevocation();
         }
-        $token = $message->getRevocationToken();
-
-        $revocation = new Revocation();
-        [$subject, $signed, $signature] = $revocation->decode($token);
-
-        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty-validation-steps
-        //# Validate signature for  `version || REVOCATION_CONSTANT || public_key`, using `public_key`.
-        // First, let's make sure the signature is valid.
-        if (!$subject->verify($signature, $signed)) {
-            throw new ProtocolException('Invalid signature on revocation token');
-        }
-
-        // Now, let's look up all keys that match this public key.
-        $statement = EasyStatement::open()
-            ->with('trusted = ?', true)
-            ->andWith('publickey_idx = ?', $this->getCipher()->getBlindIndex(
-                'publickey_idx',
-                ['publickey' => $subject->toString()]
-            ));
-        $toRevoke = $this->db->run(
-            "SELECT actorpublickeyid, publickey, wrap_publickey FROM pkd_actors_publickeys WHERE {$statement}",
-            ...$statement->values()
-        );
-        // The above query is using EasyStatement. If your SAST is complaining about string concatenation, that is a
-        // false positive. User input does not influence `$statement->__toString()`, only `$statement->values()`.
-        // This is, in turn, used with prepared statements to avoid SQL injection. It's kind of clever, but cleverness
-        // doesn't always lend towards easy auditability. Hence, my comment about it here. -- Soatok, 2025-11-28 <3
-
-        if (empty($toRevoke)) {
-            // Nothing to revoke.
-            return false;
-        }
-
-        $revoked = false;
-        foreach ($toRevoke as $row) {
-            $decrypted = $this->getCipher()->decryptRow($row);
-            if (hash_equals($subject->toString(), self::decryptedString($decrypted, 'publickey'))) {
-                $this->db->update(
-                    'pkd_actors_publickeys',
-                    [
-                        'trusted' => false,
-                        'revokeleaf' => $leaf->getPrimaryKey(),
-                    ],
-                    ['actorpublickeyid' => $row['actorpublickeyid']]
-                );
-                $revoked = true;
-            }
-        }
-        return $revoked;
+        $id = $leaf->getPrimaryKey();
+        $this->db->insert('pkd_revoked_keys', ['identity_hash' => $identity, 'leaf' => $id]);
+        $hash = hash('sha512', $subject->toString());
+        $this->db->run('UPDATE pkd_actors_publickeys SET trusted = FALSE, revokeleaf = ?
+            WHERE trusted AND publickey_hash = ?', $id, $hash);
+        $this->db->run('UPDATE pkd_actors_auxdata SET trusted = FALSE, revokeleaf = ?
+            WHERE trusted AND actorid IN (SELECT actorid FROM pkd_actors_publickeys WHERE revokeleaf = ?)
+            AND NOT EXISTS (SELECT 1 FROM pkd_actors_publickeys k
+                WHERE k.actorid = pkd_actors_auxdata.actorid AND k.trusted)', $id, $id);
+        return true;
     }
 
     /**
@@ -794,7 +813,6 @@ class PublicKeys extends Table
         $rawJson = $payload->rawJson;
         $decoded = json_decode($rawJson, true);
 
-        $this->assertRecentMerkleRoot($decoded['recent-merkle-root']);
         $actorTable = $this->table('Actors');
         if (!($actorTable instanceof Actors)) {
             throw new DependencyException('Actor Table is of wrong type');
@@ -822,7 +840,22 @@ class PublicKeys extends Table
         if (!empty($this->getPublicKeysFor($actionData['new-actor']))) {
             throw new ProtocolException('New actor already has public keys');
         }
-        $newActorId = $actorTable->createActor($actionData['new-actor'], $payload);
+        $destination = $actorTable->searchForActor($actionData['new-actor']);
+        $newActorId = $destination?->getPrimaryKey() ?? $actorTable->createActor($actionData['new-actor'], $payload);
+        if ($oldActorId === $newActorId) {
+            throw new ProtocolException('Move destination has existing state');
+        }
+        if ($destination?->fireProof) {
+            throw new ProtocolException('Move destination has existing state');
+        }
+        if ($this->db->exists('SELECT 1 FROM pkd_actors_publickeys WHERE actorid = ?', $newActorId)) {
+            throw new ProtocolException('Move destination has existing state');
+        }
+        if ($this->db->exists('SELECT 1 FROM pkd_actors_auxdata WHERE actorid = ?', $newActorId)) {
+            throw new ProtocolException('Move destination has existing state');
+        }
+        $this->db->update('pkd_actors_auxdata', ['actorid' => $newActorId], ['actorid' => $oldActorId]);
+        $this->db->update('pkd_actors', ['fireproof' => $oldActor->fireProof], ['actorid' => $newActorId]);
 
         $this->db->update(
             'pkd_actors_publickeys',
@@ -831,17 +864,23 @@ class PublicKeys extends Table
         );
         $this->db->update(
             'pkd_actors',
-            ['movedleaf' => $leaf->getPrimaryKey()],
+            ['movedleaf' => $leaf->getPrimaryKey(), 'fireproof' => false],
             ['actorid' => $oldActorId]
         );
         return true;
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -853,8 +892,7 @@ class PublicKeys extends Table
             $payload,
             'BurnDown',
             fn (MerkleLeaf $leaf, Payload $payload) =>
-                $this->burnDownCallback($leaf, $payload, $outerActor),
-            self::ENCRYPTION_DISALLOWED
+                $this->burnDownCallback($leaf, $payload, $outerActor)
         );
     }
 
@@ -886,7 +924,6 @@ class PublicKeys extends Table
         $rawJson = $payload->rawJson;
         $decoded = json_decode($rawJson, true);
 
-        $this->assertRecentMerkleRoot($decoded['recent-merkle-root']);
 
         $decrypted = $payload->decrypt($decoded['recent-merkle-root']);
         if (!($decrypted instanceof BurnDown)) {
@@ -934,7 +971,7 @@ class PublicKeys extends Table
                 'trusted' => false,
                 'revokeleaf' => $leaf->getPrimaryKey()
             ],
-            ['actorid' => $actorPK]
+            ['actorid' => $actorPK, 'trusted' => true]
         );
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#burndown
         //# A `BurnDown` message acts as a soft delete for all public keys and auxiliary data for a given Actor
@@ -944,16 +981,22 @@ class PublicKeys extends Table
                 'trusted' => false,
                 'revokeleaf' => $leaf->getPrimaryKey()
             ],
-            ['actorid' => $actorPK]
+            ['actorid' => $actorPK, 'trusted' => true]
         );
-        return $affected > 0;
+        return true;
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -995,7 +1038,6 @@ class PublicKeys extends Table
         $rawJson = $payload->rawJson;
         $decoded = json_decode($rawJson, true);
 
-        $this->assertRecentMerkleRoot($decoded['recent-merkle-root']);
 
         $decrypted = $payload->decrypt($decoded['recent-merkle-root']);
         if (!($decrypted instanceof Fireproof)) {
@@ -1033,10 +1075,16 @@ class PublicKeys extends Table
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1078,7 +1126,6 @@ class PublicKeys extends Table
         $rawJson = $payload->rawJson;
         $decoded = json_decode($rawJson, true);
 
-        $this->assertRecentMerkleRoot($decoded['recent-merkle-root']);
 
         $decrypted = $payload->decrypt($decoded['recent-merkle-root']);
         if (!($decrypted instanceof UndoFireproof)) {
@@ -1116,10 +1163,16 @@ class PublicKeys extends Table
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ConcurrentException
      * @throws CryptoException
      * @throws DependencyException
+     * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ProtocolException
      * @throws RandomException
      * @throws SodiumException
@@ -1136,21 +1189,46 @@ class PublicKeys extends Table
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
+     * @throws CacheException
+     * @throws CryptoException
+     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws InputException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
      * @throws ProtocolException
      * @throws SodiumException
+     * @throws TableException
      */
     protected function checkpointCallback(MerkleLeaf $leaf, Payload $payload): bool
     {
         $rawJson = $payload->rawJson;
         $decoded = json_decode($rawJson, true);
 
-        $this->assertRecentMerkleRoot($decoded['recent-merkle-root']);
-
         if (!($payload->message instanceof Checkpoint)) {
             throw new ProtocolException('Invalid message type');
         }
-        // TODO: In the future, verify the signature against a known directory public key
+        $message = $decoded['message'];
+        if ($message['to-directory'] !== $this->config()->getParams()->logUrl) {
+            throw new ProtocolException('Invalid checkpoint directories');
+        }
+        try {
+            $peer = $this->peersTable()->getPeerByLogUrl($message['from-directory']);
+        } catch (TableException $e) {
+            throw new ProtocolException('Unknown checkpoint directory', 0, $e);
+        }
+        $pk = PublicKey::fromString($message['from-public-key']);
+        LogEntry::assertKeyIsAllowed($pk);
+        if (!$pk->verify(Base64UrlSafe::decodeNoPadding($decoded['signature']), Payload::signatureInput($rawJson))) {
+            throw new ProtocolException('Invalid checkpoint signer');
+        }
+        if (abs($this->config()->now() - (int) $message['time']) > 86400) {
+            throw new ProtocolException('Stale checkpoint');
+        }
+        $this->peersTable()->assertCurrentCheckpointKey($peer, $pk);
+        ProtocolVersion::V1->decodeMerkleRoot($message['from-root']);
         return true;
     }
 }

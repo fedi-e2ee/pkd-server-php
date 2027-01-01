@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\{
 };
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
+use ReflectionMethod;
 use SodiumException;
 
 #[CoversClass(WrappedEncryptedRow::class)]
@@ -184,6 +185,14 @@ class WrappedEncryptedRowTest extends TestCase
 
         // Same key, different field names should produce different ciphertexts
         $this->assertNotSame($wrapped_a, $wrapped_b);
+
+        $wer->purgeWrapKeyCache();
+        if ($cs->getBackend() instanceof FIPSCrypto) {
+            $this->expectException(InvalidCiphertextException::class);
+        } else {
+            $this->expectException(SodiumException::class);
+        }
+        $wer->unwrapKey($wrapped_a, 'field_b');
     }
 
     /**
@@ -264,7 +273,7 @@ class WrappedEncryptedRowTest extends TestCase
         $wer->purgeWrapKeyCache();
 
         // Use reflection to test getFieldSymmetricKey directly
-        $method = new \ReflectionMethod(WrappedEncryptedRow::class, 'getFieldSymmetricKey');
+        $method = new ReflectionMethod(WrappedEncryptedRow::class, 'getFieldSymmetricKey');
         $result = $method->invoke($wer, $encrypted, 'foo');
 
         // Should return null for crypto-shredded field

@@ -11,6 +11,7 @@ use FediE2EE\PKDServer\Exceptions\{
     RateLimitException
 };
 use FediE2EE\PKDServer\Interfaces\{
+    AtomicRateLimitStorageInterface,
     LimitingHandlerInterface,
     RateLimitInterface,
     RateLimitStorageInterface
@@ -121,47 +122,41 @@ class DefaultRateLimiting implements RateLimitInterface
         ServerRequestInterface $request,
         RequestHandlerInterface & LimitingHandlerInterface $handler
     ): void {
-        // Possible targets:
-        $lookups = [
-            'actor' => $this->getRequestActor($request),
-            'ip' => $this->getRequestSubnet($request),
-            'domain' => $this->getRequestDomain($request)
-        ];
-        $now = (new DateTimeImmutable('NOW'));
-
-        // Iterate over the actual configured targets:
+        $now = new DateTimeImmutable('NOW');
         foreach ($handler->getEnabledRateLimits() as $target) {
-            $lookup = $lookups[$target] ?? null;
+            if (!$this->shouldEnforce($target)) {
+                continue;
+            }
+            // Check the IP before reading the request body.
+            $lookup = match ($target) {
+                'ip' => $this->getRequestSubnet($request),
+                'actor' => $this->getRequestActor($request),
+                'domain' => $this->getRequestDomain($request),
+                default => null,
+            };
             if (is_null($lookup)) {
                 // No identifier for this target type (e.g., no actor header)
                 continue;
             }
-            $penalty = $this->storage->get($target, $lookup);
-            if (is_null($penalty)) {
-                continue;
-            }
-            if ($penalty->failures < 1) {
-                // This should be treated the same as NULL.
-                $this->storage->delete($target, $lookup);
-                continue;
-            }
-            // This request should be rate-limited. When is the next request allowed?
-            $expires = $this->getPenaltyTime($penalty, $target);
-            if (!is_null($expires)) {
-                // You didn't wait long enough!
-                $ex = new RateLimitException('Please calm down. You are rate-limited.');
-                $ex->rateLimitedUntil = $expires;
-                throw $ex;
-            }
-
-            // Should we reduce the cooldown?
-            if ($now >= $penalty->getCooldownStart()) {
-                $this->storage->set(
-                    $target,
-                    $lookup,
-                    $this->getCooledDown($penalty)
-                );
-            }
+            $this->update($target, $lookup, function (?RateLimitData $penalty) use ($target, $now) {
+                if (is_null($penalty) || $penalty->failures < 1) {
+                    return null;
+                }
+                $expires = $this->getPenaltyTime($penalty, $target);
+                if (!is_null($expires)) {
+                    $ex = new RateLimitException('Please calm down. You are rate-limited.');
+                    $ex->rateLimitedUntil = $expires;
+                    throw $ex;
+                }
+                if ($now < $penalty->getCooldownStart()) {
+                    return $penalty;
+                }
+                $cooled = $this->getCooledDown($penalty);
+                if ($cooled->failures < 1) {
+                    return null;
+                }
+                return $cooled;
+            });
         }
         // If you're here, you waited long enough. Good job.
     }
@@ -255,11 +250,7 @@ class DefaultRateLimiting implements RateLimitInterface
         $milliseconds = $this->baseDelay << $shift;
         $seconds = (int) floor($milliseconds / 1000);
         $us = ($milliseconds % 1000) * 1000;
-        $interval = DateInterval::createFromDateString($seconds . ' seconds + ' . $us . ' microseconds');
-        if (!($interval instanceof DateInterval)) {
-            throw new DateMalformedIntervalStringException('Invalid interval string');
-        }
-        return $interval;
+        return DateInterval::createFromDateString($seconds . ' seconds + ' . $us . ' microseconds');
     }
 
     /**
@@ -268,13 +259,33 @@ class DefaultRateLimiting implements RateLimitInterface
     #[Override]
     public function recordPenalty(string $type, string $lookup): void
     {
-        $newExpires = $this->increaseFailures($this->storage->get($type, $lookup));
-
-        $this->storage->set(
+        $this->update(
             $type,
             $lookup,
-            $newExpires,
+            fn (?RateLimitData $current) => $this->increaseFailures($current)
         );
+    }
+
+    /**
+     * @param callable(?RateLimitData): ?RateLimitData $update
+     */
+    private function update(string $type, string $lookup, callable $update): void
+    {
+        if ($this->storage instanceof AtomicRateLimitStorageInterface) {
+            $this->storage->update($type, $lookup, $update);
+            return;
+        }
+
+        $current = $this->storage->get($type, $lookup);
+        $next = $update($current);
+        if ($next === $current) {
+            return;
+        }
+        if (is_null($next)) {
+            $this->storage->delete($type, $lookup);
+            return;
+        }
+        $this->storage->set($type, $lookup, $next);
     }
 
     /**

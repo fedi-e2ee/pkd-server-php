@@ -4,22 +4,28 @@ namespace FediE2EE\PKDServer\Tables;
 
 use DateMalformedStringException;
 use DateTimeImmutable;
-use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
-use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
-use FediE2EE\PKD\Crypto\Protocol\HPKEAdapter;
-use FediE2EE\PKD\Crypto\PublicKey;
+use FediE2EE\PKD\Crypto\{
+    AttributeEncryption\AttributeKeyMap,
+    Exceptions\CryptoException,
+    HttpSignature,
+    Protocol\HPKEAdapter,
+    PublicKey
+};
 use FediE2EE\PKD\Crypto\Merkle\{
     IncrementalTree,
     Tree
 };
-use FediE2EE\PKDServer\Dependency\WrappedEncryptedRow;
+use FediE2EE\PKDServer\{
+    Dependency\WrappedEncryptedRow,
+    Protocol\RewrapConfig,
+    Table,
+    Tables\Records\Peer
+};
 use FediE2EE\PKDServer\Exceptions\{
     DependencyException,
+    ProtocolException,
     TableException
 };
-use FediE2EE\PKDServer\Protocol\RewrapConfig;
-use FediE2EE\PKDServer\Table;
-use FediE2EE\PKDServer\Tables\Records\Peer;
 use JsonException;
 use Override;
 use ParagonIE\ConstantTime\{
@@ -29,6 +35,7 @@ use ParagonIE\ConstantTime\{
 use ParagonIE\HPKE\HPKEException;
 use Random\RandomException;
 use SodiumException;
+use Throwable;
 use function is_null, random_bytes;
 
 class Peers extends Table
@@ -122,6 +129,53 @@ class Peers extends Table
      * @throws SodiumException
      * @throws TableException
      */
+    public function getPeerByLogUrl(string $url): Peer
+    {
+        // Existing configurations store the bare hostname for a log at the HTTPS origin.
+        if (!str_starts_with($url, 'https://')) {
+            throw new TableException('Expected an HTTPS peer log URL');
+        }
+        $host = parse_url($url, PHP_URL_HOST);
+        $origin = $host && $url === 'https://' . $host ? $host : $url;
+        $row = $this->db->row('SELECT * FROM pkd_peers WHERE hostname = ? OR hostname = ?', $url, $origin);
+        if (!$row) {
+            throw new TableException('Unknown peer log URL');
+        }
+        $peer = $this->tableRowToPeer(self::assertArray($row));
+        if ($peer->logUrl() !== $url) {
+            throw new TableException('Peer log URL mismatch');
+        }
+        return $peer;
+    }
+
+    /**
+     * @throws ProtocolException
+     */
+    public function assertCurrentCheckpointKey(Peer $peer, PublicKey $signer): void
+    {
+        try {
+            $response = $this->config()->getGuzzle()->get($peer->logUrl() . '/api/info', [
+                'allow_redirects' => false,
+                'timeout' => 5,
+            ]);
+            $info = self::jsonDecode((string) $response->getBody());
+            if ($response->getStatusCode() !== 200) {
+                throw new ProtocolException('Peer key differs from checkpoint signer');
+            }
+            if (($info['!pkd-context'] ?? '') !== 'fedi-e2ee:v1/api/info') {
+                throw new ProtocolException('Peer key differs from checkpoint signer');
+            }
+            if (!(new HttpSignature())->verifyBody($signer, $response, ['@status', 'content-type'])) {
+                throw new ProtocolException('Peer key differs from checkpoint signer');
+            }
+            if (!hash_equals($signer->toString(), PublicKey::fromString($info['public-key'])->toString())) {
+                throw new ProtocolException('Peer key differs from checkpoint signer');
+            }
+        } catch (Throwable $e) {
+            throw new ProtocolException('Could not authenticate current checkpoint key', 0, $e);
+        }
+    }
+
     public function getPeer(string $hostname): Peer
     {
         $peer = $this->db->row("SELECT * FROM pkd_peers WHERE hostname = ?", $hostname);

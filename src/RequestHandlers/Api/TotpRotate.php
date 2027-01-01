@@ -2,42 +2,38 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\RequestHandlers\Api;
 
-use DateMalformedStringException;
 use DateTime;
-use FediE2EE\PKD\Crypto\Protocol\HPKEAdapter;
+use FediE2EE\PKD\Crypto\{
+    HttpSignature,
+    Protocol\HPKEAdapter
+};
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
-    JsonException,
     NotImplementedException
 };
 use FediE2EE\PKDServer\{
-    Exceptions\CacheException,
-    Exceptions\DependencyException,
-    Exceptions\ProtocolException,
-    Exceptions\TableException,
     Interfaces\LimitingHandlerInterface,
     Meta\Route,
+    Tables\TOTP as TOTPTable,
     Traits\ReqTrait,
     Traits\TOTPTrait
 };
-use FediE2EE\PKDServer\Tables\TOTP as TOTPTable;
+use FediE2EE\PKDServer\Exceptions\{
+    CacheException,
+    DependencyException,
+    ProtocolException,
+    TableException
+};
 use JsonException as BaseJsonException;
 use Override;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use ParagonIE\ConstantTime\Base32;
-use ParagonIE\HPKE\HPKEException;
-use Random\RandomException;
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use Psr\Http\Message\{
     ResponseInterface,
     ServerRequestInterface
 };
 use Psr\Http\Server\RequestHandlerInterface;
+use Random\RandomException;
 use SodiumException;
 use Throwable;
 use TypeError;
@@ -65,22 +61,15 @@ class TotpRotate implements RequestHandlerInterface, LimitingHandlerInterface
     }
 
     /**
-     * @throws ArrayKeyException
      * @throws BaseJsonException
-     * @throws BlindIndexNotFoundException
-     * @throws CacheException
-     * @throws CipherSweetException
      * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws HPKEException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws RandomException
      * @throws SodiumException
-     * @throws TableException
+     * @throws Throwable
      */
     #[Route("/api/totp/rotate")]
     #[Override]
@@ -88,7 +77,7 @@ class TotpRotate implements RequestHandlerInterface, LimitingHandlerInterface
     {
         try {
             $parsed = $this->parseTotpBody(
-                $request->getBody()->getContents(),
+                (string) $request->getBody(),
                 'rotation',
                 ['actor-id', 'key-id', 'old-otp', 'new-otp-current', 'new-otp-previous', 'new-totp-secret'],
             );
@@ -99,51 +88,71 @@ class TotpRotate implements RequestHandlerInterface, LimitingHandlerInterface
         $sub = $parsed['sub'];
 
         try {
-            $domain = $this->validateTotpRequest(
-                $body,
-                $sub['actor-id'],
-                $sub['key-id'],
-                'fedi-e2ee:v1/api/totp/rotate',
-                'TOTP-Rotate',
-            );
-        } catch (ProtocolException $ex) {
-            return $this->error($ex->getMessage(), 400);
+            $key = $this->webfinger()->getPublicKey($sub['actor-id']);
+            if (!(new HttpSignature())->verifyBody($key, $request)) {
+                return $this->error('Invalid operator HTTP signature', 401);
+            }
+        } catch (Throwable) {
+            return $this->error('Invalid operator HTTP signature', 401);
         }
+        return $this->withTotpLock(function () use ($body, $sub, $request) {
+            try {
+                $domain = $this->validateTotpRequest(
+                    $body,
+                    $sub['actor-id'],
+                    $sub['key-id'],
+                    'fedi-e2ee:v1/api/totp/rotate',
+                    'TOTP-Rotate',
+                );
+            } catch (ProtocolException $ex) {
+                return $this->error($ex->getMessage(), 400);
+            }
 
-        $oldTotp = $this->totpTable->getTotpByDomain($domain);
-        if (!$oldTotp) {
-            return $this->error('TOTP not enabled', 400);
-        }
-        $tsOld = $this->verifyTOTP($oldTotp['secret'], $sub['old-otp']);
-        if (is_null($tsOld)) {
-            return $this->error('Invalid old TOTP code', 403);
-        }
-        if ($tsOld <= $oldTotp['last_time_step']) {
-            return $this->error('Old TOTP code already used', 403);
-        }
+            $oldTotp = $this->totpTable->getTotpByDomain($domain);
+            if (!$oldTotp) {
+                return $this->error('TOTP not enabled', 400);
+            }
+            $tsOld = $this->verifyTOTP($oldTotp['secret'], $sub['old-otp'], time: $this->config()->now());
+            if (is_null($tsOld)) {
+                return $this->totpError($request, $domain, 'Invalid old TOTP code');
+            }
+            if ($tsOld <= $oldTotp['last_time_step']) {
+                return $this->totpError($request, $domain, 'Old TOTP code already used');
+            }
 
-        $hpke = $this->config()->getHPKE();
-        $newSecret = (new HPKEAdapter($hpke->cs, 'fedi-e2ee:v1/api/totp/rotate'))->open(
-            $hpke->getDecapsKey(),
-            $hpke->getEncapsKey(),
-            Base32::decode($sub['new-totp-secret'])
-        );
-        $tsNewCurrent = $this->verifyTOTP($newSecret, $sub['new-otp-current']);
-        $tsNewPrevious = $this->verifyTOTP($newSecret, $sub['new-otp-previous']);
-        if (is_null($tsNewCurrent) || is_null($tsNewPrevious)) {
-            return $this->error('Invalid new TOTP codes', 406);
-        }
-        if ($tsNewCurrent <= $tsNewPrevious) {
-            return $this->error('New TOTP codes must be increasing', 406);
-        }
+            $hpke = $this->config()->getHPKE();
+            try {
+                $newSecret = (new HPKEAdapter($hpke->cs))->open(
+                    $hpke->getDecapsKey(),
+                    $hpke->getEncapsKey(),
+                    $sub['new-totp-secret']
+                );
+            } catch (Throwable) {
+                return $this->totpError($request, $domain, 'Invalid encrypted TOTP secret', 406);
+            }
+            if (strlen($newSecret) !== 32) {
+                return $this->totpError($request, $domain, 'Expected a 256-bit TOTP secret', 406);
+            }
+            $tsNewCurrent = $this->verifyTOTP($newSecret, $sub['new-otp-current'], time: $this->config()->now());
+            $tsNewPrevious = $this->verifyTOTP($newSecret, $sub['new-otp-previous'], time: $this->config()->now());
+            if (is_null($tsNewCurrent)) {
+                return $this->totpError($request, $domain, 'Invalid new TOTP codes', 406);
+            }
+            if (is_null($tsNewPrevious)) {
+                return $this->totpError($request, $domain, 'Invalid new TOTP codes', 406);
+            }
+            if ($tsNewCurrent !== $tsNewPrevious + 1) {
+                return $this->totpError($request, $domain, 'New TOTP codes must be increasing', 406);
+            }
 
-        $this->totpTable->updateSecret($domain, $newSecret, $tsNewCurrent);
+            $this->totpTable->updateSecret($domain, $newSecret, $tsNewCurrent);
 
-        return $this->json([
-            '!pkd-context' => 'fedi-e2ee:v1/api/totp/rotate',
-            'success' => true,
-            'time' => (string) (new DateTime())->getTimestamp(),
-        ]);
+            return $this->json([
+                '!pkd-context' => 'fedi-e2ee:v1/api/totp/rotate',
+                'success' => true,
+                'time' => (string) (new DateTime())->getTimestamp(),
+            ]);
+        });
     }
 
     #[Override]

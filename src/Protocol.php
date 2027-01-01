@@ -3,11 +3,6 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer;
 
 use DateMalformedStringException;
-use GuzzleHttp\Exception\GuzzleException;
-use FediE2EE\PKD\Crypto\{
-    Protocol\HPKEAdapter,
-    Protocol\Parser
-};
 use FediE2EE\PKD\Crypto\Exceptions\{
     BundleException,
     CryptoException,
@@ -15,28 +10,36 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     JsonException,
     NetworkException,
     NotImplementedException,
-    ParserException};
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    ConcurrentException,
-    DependencyException,
-    ProtocolException,
-    TableException
+    ParserException
+};
+use FediE2EE\PKD\Crypto\Protocol\{
+    Bundle,
+    CanonicalJson,
+    HPKEAdapter,
+    Parser
 };
 use FediE2EE\PKDServer\{
     ActivityPub\ActivityStream,
     ActivityPub\WebFinger,
-    Protocol\KeyWrapping,
     Protocol\Payload,
     Traits\ConfigTrait
 };
+use FediE2EE\PKDServer\Exceptions\{
+    CacheException,
+    ConcurrentException,
+    DependencyException,
+    DuplicateRevocation,
+    ProtocolException,
+    TableException
+};
 use FediE2EE\PKDServer\Tables\{
     AuxData,
-    MerkleState,
     PublicKeys,
     Records\ActorKey
 };
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\GuzzleException;
+use JsonException as BaseJsonException;
 use ParagonIE\Certainty\Exception\CertaintyException;
 use ParagonIE\HPKE\HPKEException;
 use Random\RandomException;
@@ -68,11 +71,11 @@ class Protocol
     /**
      * @return array{action: string, result: bool|ActorKey, latest-root: string}
      *
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
      * @throws GuzzleException
      * @throws HPKEException
@@ -91,6 +94,9 @@ class Protocol
         $envelope = $this->parseOuterEnvelope($enqueued);
 
         $hpke = $this->config()->getHPKE();
+        if ($envelope['encrypted']) {
+            $hpke = $hpke->select($envelope['suite'], $envelope['key-id']);
+        }
         $adapter = new HPKEAdapter($hpke->cs);
         $wasEncrypted = $adapter->isHpkeCiphertext($envelope['payload']);
         if ($wasEncrypted !== $envelope['encrypted']) {
@@ -103,6 +109,9 @@ class Protocol
             ? $adapter->open($hpke->decapsKey, $hpke->encapsKey, $envelope['payload'])
             : $envelope['payload'];
 
+        if ((CanonicalJson::object($raw)->action ?? '') === 'BurnDown') {
+            throw new ProtocolException('BurnDown requires the dedicated reset endpoint');
+        }
         $parsed = $isActivityPub
             ? $this->parser->parseUnverifiedForActivityPub($raw)
             : $this->parser->parseUnverified($raw);
@@ -110,24 +119,15 @@ class Protocol
         $payload = new Payload($parsed->getMessage(), $parsed->getKeyMap(), $raw);
         $action = $parsed->getMessage()->getAction();
 
-        // Explicitly reject BurnDown if received over ActivityPub.
-        if ($isActivityPub && ($action === 'BurnDown')) {
-            throw new ProtocolException('BurnDown is not allowed over ActivityPub.');
-        }
-
         // Route the request based on whether it was encrypted or not:
         $result = $wasEncrypted
             ? $this->routeEncryptedAction($action, $payload, $envelope['actor'])
             : $this->routePlaintextAction($action, $payload, $envelope['actor']);
 
-        // Notice that Checkpoint is allowed, but not required, to be HPKE encrypted.
-        /** @var MerkleState $merkleState */
-        $merkleState = $this->table('MerkleState');
-        $merkleRoot = $merkleState->getLatestRoot();
-        if (!empty($result)) {
-            $this->wrapLocalKeys($payload);
+        if ($payload->acceptedRoot === null) {
+            throw new TableException('No Merkle root was recorded for the accepted action');
         }
-        return ['action' => $action, 'result' => $result, 'latest-root' => $merkleRoot];
+        return ['action' => $action, 'result' => $result, 'latest-root' => $payload->acceptedRoot];
     }
 
     /**
@@ -149,24 +149,27 @@ class Protocol
             if (!array_key_exists('encrypted-message', $outerJson)) {
                 throw new ProtocolException('No "encrypted-message" was set.');
             }
-            if (array_key_exists('plaintext-message', $outerJson)) {
+            if (array_key_exists('message', $outerJson)) {
                 throw new ProtocolException('Unexpected "plaintext-message".');
             }
             return ['field' => 'encrypted-message', 'encrypted' => true];
         }
-        if (!array_key_exists('plaintext-message', $outerJson)) {
+        if (!array_key_exists('message', $outerJson)) {
             throw new ProtocolException('No "plaintext-message" was set.');
         }
         if (array_key_exists('encrypted-message', $outerJson)) {
             throw new ProtocolException('Unexpected "encrypted-message".');
         }
-        return ['field' => 'plaintext-message', 'encrypted' => false];
+        return ['field' => 'message', 'encrypted' => false];
     }
 
     /**
      * Parse and validate the outer ActivityStream envelope.
      *
-     * @return array{actor: string, payload: string, encrypted: bool}
+     * @return array{actor: string, payload: string, encrypted: bool, suite: string, key-id: string}
+     *
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws ProtocolException
      */
     protected function parseOuterEnvelope(ActivityStream $enqueued): array
@@ -181,10 +184,7 @@ class Protocol
         }
         /** @var string $activityContent */
         $activityContent = $enqueued->object->content;
-        $outerJson = json_decode($activityContent, true);
-        if (!is_array($outerJson)) {
-            throw new ProtocolException('Only JSON objects are allowed.');
-        }
+        $outerJson = (array) CanonicalJson::object($activityContent);
         if (!array_key_exists('!pkd-context', $outerJson)) {
             throw new ProtocolException('No !pkd-context was set.');
         }
@@ -195,16 +195,32 @@ class Protocol
         if (!is_string($outerActor)) {
             throw new ProtocolException('Only strings are allowed for actor IDs.');
         }
+        if ($enqueued->actor !== $outerActor) {
+            throw new ProtocolException('Only strings are allowed for actor IDs.');
+        }
 
         $encryption = $this->resolveEncryptionField($outerJson);
         $fieldToUse = $encryption['field'];
-        if (!array_key_exists($fieldToUse, $outerJson) || !is_string($outerJson[$fieldToUse])) {
+        if (!array_key_exists($fieldToUse, $outerJson)) {
             throw new ProtocolException('Message payload must be a string');
+        }
+        if (!is_string($outerJson[$fieldToUse])) {
+            throw new ProtocolException('Message payload must be a string');
+        }
+        $suite = $outerJson['hpke-ciphersuite'] ?? '';
+        if (!is_string($suite)) {
+            throw new ProtocolException('HPKE ciphersuite must be a string');
+        }
+        $keyId = $outerJson['hpke-key-id'] ?? '';
+        if (!is_string($keyId)) {
+            throw new ProtocolException('HPKE key ID must be a string');
         }
         return [
             'actor' => $outerActor,
             'payload' => $outerJson[$fieldToUse],
             'encrypted' => $encryption['encrypted'],
+            'suite' => $suite,
+            'key-id' => $keyId,
         ];
     }
 
@@ -267,41 +283,13 @@ class Protocol
         /** @var PublicKeys $publicKeyTable */
         $publicKeyTable = $this->table('PublicKeys');
         return match ($action) {
-            'BurnDown' => $publicKeyTable->burndown($payload, $outerActor),
+            'BurnDown' => throw new ProtocolException('BurnDown requires the dedicated reset endpoint'),
             'Checkpoint' => $publicKeyTable->checkpoint($payload),
             'AddAuxData', 'AddKey', 'Fireproof', 'MoveIdentity', 'RevokeAuxData', 'RevokeKey', 'UndoFireproof' =>
                 throw new ProtocolException('This action MUST be HPKE-encrypted: ' . $action),
             default =>
                 throw new ProtocolException('Unknown action: ' . $action),
         };
-    }
-
-    /**
-     * @param Payload $payload
-     * @return void
-     *
-     * @throws CacheException
-     * @throws CryptoException
-     * @throws DateMalformedStringException
-     * @throws DependencyException
-     * @throws HPKEException
-     * @throws JsonException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function wrapLocalKeys(Payload $payload): void
-    {
-        /** @var MerkleState $merkleState */
-        $merkleState = $this->table('MerkleState');
-
-        $keyWrapping = new KeyWrapping($this->config);
-        $merkleRoot = $merkleState->getLatestRoot();
-
-        // $keyWrapping->localKeyWrap($merkleRoot, $payload->keyMap);
-        $keyWrapping->rewrapSymmetricKeys($merkleRoot, $payload->keyMap);
-        if ($this->config()->getDb()->inTransaction()) {
-            $this->config()->getDb()->commit();
-        }
     }
 
     /**
@@ -330,6 +318,7 @@ class Protocol
     }
 
     /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
      * @throws DependencyException
@@ -338,6 +327,7 @@ class Protocol
      * @throws InputException
      * @throws JsonException
      * @throws NetworkException
+     * @throws ParserException
      */
     protected function hpkeUnwrap(string $arbitrary): Payload
     {
@@ -371,10 +361,7 @@ class Protocol
         $payload = $this->hpkeUnwrap($body);
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->addKey($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->addKey($payload, $outerActor);
     }
 
     /**
@@ -382,10 +369,12 @@ class Protocol
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -397,21 +386,20 @@ class Protocol
         $payload = $this->hpkeUnwrap($body);
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->revokeKey($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->revokeKey($payload, $outerActor);
     }
 
     /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws HPKEException
+     * @throws GuzzleException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -429,10 +417,11 @@ class Protocol
 
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->revokeKeyThirdParty($payload);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        try {
+            return $table->revokeKeyThirdParty($payload);
+        } catch (DuplicateRevocation) {
+            return true;
+        }
     }
 
     /**
@@ -440,10 +429,12 @@ class Protocol
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -455,20 +446,31 @@ class Protocol
         $payload = $this->hpkeUnwrap($body);
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->moveIdentity($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->moveIdentity($payload, $outerActor);
     }
 
     /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
+     * @throws InputException
+     * @throws ProtocolException
      */
     protected function parsePlaintext(string $body): Payload
     {
-        $parsed = $this->parser->parseUnverified($body);
-        return new Payload($parsed->getMessage(), $parsed->getKeyMap(), $body);
+        $bundle = Bundle::fromJson($body);
+        if ($bundle->getAction() !== 'BurnDown') {
+            throw new ProtocolException('Expected BurnDown');
+        }
+        foreach (['actor', 'operator'] as $field) {
+            if (!$bundle->getSymmetricKeys()->getKey($field)) {
+                throw new ProtocolException('Missing encrypted reset attribute ' . $field);
+            }
+        }
+        if (array_diff(array_keys($bundle->getMessage()), ['actor', 'operator', 'time'])) {
+            throw new ProtocolException('Unexpected reset attribute');
+        }
+        return new Payload($this->parser->getEncryptedMessage($bundle), $bundle->getSymmetricKeys(), $body);
     }
 
     /**
@@ -496,10 +498,7 @@ class Protocol
         $payload = $this->parsePlaintext($body);
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->burnDown($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->burnDown($payload, $outerActor);
     }
 
     /**
@@ -507,10 +506,12 @@ class Protocol
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -522,10 +523,7 @@ class Protocol
         $payload = $this->hpkeUnwrap($body);
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->fireproof($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->fireproof($payload, $outerActor);
     }
 
     /**
@@ -533,10 +531,12 @@ class Protocol
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -548,10 +548,7 @@ class Protocol
         $payload = $this->hpkeUnwrap($body);
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->undoFireproof($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->undoFireproof($payload, $outerActor);
     }
 
     /**
@@ -559,10 +556,12 @@ class Protocol
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -574,10 +573,7 @@ class Protocol
         $payload = $this->hpkeUnwrap($body);
         /** @var AuxData $table */
         $table = $this->table('AuxData');
-        $return = $table->addAuxData($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->addAuxData($payload, $outerActor);
     }
 
     /**
@@ -585,10 +581,12 @@ class Protocol
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
+     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -600,21 +598,20 @@ class Protocol
         $payload = $this->hpkeUnwrap($body);
         /** @var AuxData $table */
         $table = $this->table('AuxData');
-        $return = $table->revokeAuxData($payload, $outerActor);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
+        return $table->revokeAuxData($payload, $outerActor);
     }
 
     /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CacheException
      * @throws ConcurrentException
      * @throws CryptoException
-     * @throws DateMalformedStringException
      * @throws DependencyException
-     * @throws HPKEException
+     * @throws GuzzleException
+     * @throws InputException
      * @throws JsonException
+     * @throws NetworkException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws RandomException
@@ -631,19 +628,6 @@ class Protocol
         }
         /** @var PublicKeys $table */
         $table = $this->table('PublicKeys');
-        $return = $table->checkpoint($payload);
-        $this->wrapLocalKeys($payload);
-        $this->cleanUpAfterAction();
-        return $return;
-    }
-
-    /**
-     * @throws DependencyException
-     */
-    protected function cleanUpAfterAction(): void
-    {
-        $this->config()->getDb()->exec(
-            "UPDATE pkd_merkle_state SET lock_challenge = ''"
-        );
+        return $table->checkpoint($payload);
     }
 }

@@ -3,7 +3,17 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Docs;
 
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use ReflectionClass;
+use ReflectionIntersectionType;
+use ReflectionMethod;
+use ReflectionNamedType;
+use ReflectionProperty;
+use ReflectionType;
+use ReflectionUnionType;
+use SplFileInfo;
 use Throwable;
 const PKD_ROOT = __DIR__ . '/../..';
 /**
@@ -101,11 +111,11 @@ final class DocGenerator
 
     private function scanDirectory(string $path, string $rootDir): void
     {
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS)
         );
 
-        /** @var \SplFileInfo $file */
+        /** @var SplFileInfo $file */
         foreach ($iterator as $file) {
             if ($file->getExtension() !== 'php') {
                 continue;
@@ -213,7 +223,7 @@ final class DocGenerator
         $parsed = $this->parseDocblock($docblock);
 
         $methods = [];
-        foreach ($ref->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+        foreach ($ref->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             if ($method->getDeclaringClass()->getName() !== $ref->getName()) {
                 continue;
             }
@@ -221,7 +231,7 @@ final class DocGenerator
         }
 
         $properties = [];
-        foreach ($ref->getProperties(\ReflectionProperty::IS_PUBLIC) as $prop) {
+        foreach ($ref->getProperties(ReflectionProperty::IS_PUBLIC) as $prop) {
             if ($prop->getDeclaringClass()->getName() !== $ref->getName()) {
                 continue;
             }
@@ -257,7 +267,24 @@ final class DocGenerator
         );
     }
 
-    private function extractMethodDoc(\ReflectionMethod $method): MethodDoc
+    private function getMethodFilepath(ReflectionMethod $method): ?string
+    {
+        $file = $method->getFileName();
+        if ($file === false) {
+            return null;
+        }
+
+        // Trait methods can come from a dependency outside the documented directories.
+        $root = realpath(PKD_ROOT) . DIRECTORY_SEPARATOR;
+        foreach (self::DIRECTORIES as $directory) {
+            if (str_starts_with($file, $root . $directory . DIRECTORY_SEPARATOR)) {
+                return str_replace('\\', '/', substr($file, strlen($root)));
+            }
+        }
+        return null;
+    }
+
+    private function extractMethodDoc(ReflectionMethod $method): MethodDoc
     {
         $docblock = $method->getDocComment() ?: '';
         $parsed = $this->parseDocblock($docblock);
@@ -288,6 +315,7 @@ final class DocGenerator
 
         return new MethodDoc(
             name: $method->getName(),
+            filepath: $this->getMethodFilepath($method),
             summary: $parsed['summary'] ?? '',
             description: $parsed['description'] ?? '',
             parameters: $parameters,
@@ -304,7 +332,7 @@ final class DocGenerator
         );
     }
 
-    private function extractPropertyDoc(\ReflectionProperty $prop): PropertyDoc
+    private function extractPropertyDoc(ReflectionProperty $prop): PropertyDoc
     {
         $docblock = $prop->getDocComment() ?: '';
         $parsed = $this->parseDocblock($docblock);
@@ -326,7 +354,7 @@ final class DocGenerator
 
     private function extractRoutes(ReflectionClass $ref, string $fqcn): void
     {
-        foreach ($ref->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+        foreach ($ref->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             foreach ($method->getAttributes() as $attr) {
                 if ($attr->getName() === 'FediE2EE\\PKDServer\\Meta\\Route') {
                     $args = $attr->getArguments();
@@ -395,23 +423,23 @@ final class DocGenerator
         return '';
     }
 
-    private function formatType(\ReflectionType $type): string
+    private function formatType(ReflectionType $type): string
     {
-        if ($type instanceof \ReflectionUnionType) {
+        if ($type instanceof ReflectionUnionType) {
             return implode('|', array_map(
                 fn($t) => $this->formatType($t),
                 $type->getTypes()
             ));
         }
 
-        if ($type instanceof \ReflectionIntersectionType) {
+        if ($type instanceof ReflectionIntersectionType) {
             return implode('&', array_map(
                 fn($t) => $this->formatType($t),
                 $type->getTypes()
             ));
         }
 
-        if ($type instanceof \ReflectionNamedType) {
+        if ($type instanceof ReflectionNamedType) {
             $name = $type->getName();
             $prefix = $type->allowsNull() && $name !== 'null' && $name !== 'mixed' ? '?' : '';
             return $prefix . $name;
@@ -451,7 +479,7 @@ final class DocGenerator
         return 'class';
     }
 
-    private function getVisibility(\ReflectionMethod|\ReflectionProperty $ref): string
+    private function getVisibility(ReflectionMethod|ReflectionProperty $ref): string
     {
         if ($ref->isPrivate()) {
             return 'private';
@@ -658,7 +686,7 @@ final class DocGenerator
         if (!empty($publicMethods)) {
             $out .= "### Methods\n\n";
             foreach ($publicMethods as $method) {
-                $out .= $this->renderMethodDoc($method, $doc->filepath, $relativePrefix);
+                $out .= $this->renderMethodDoc($method, $relativePrefix);
             }
         }
 
@@ -666,11 +694,8 @@ final class DocGenerator
         return $out;
     }
 
-    private function renderMethodDoc(
-        MethodDoc $method,
-        string $filepath,
-        string $relativePrefix
-    ): string {
+    private function renderMethodDoc(MethodDoc $method, string $relativePrefix): string
+    {
         // Build line number fragment for GitHub-compatible links
         $lineFragment = '';
         if ($method->startLine > 0) {
@@ -679,8 +704,11 @@ final class DocGenerator
                 : "#L{$method->startLine}";
         }
 
-        // Header: just the method name as a link
-        $out = "#### [`{$method->name}`]({$relativePrefix}/{$filepath}{$lineFragment})\n\n";
+        $title = "`{$method->name}`";
+        if ($method->filepath !== null) {
+            $title = "[{$title}]({$relativePrefix}/{$method->filepath}{$lineFragment})";
+        }
+        $out = "#### {$title}\n\n";
 
         // Modifiers and return type on a single line
         $modifiers = [];
@@ -748,7 +776,7 @@ final class DocGenerator
         }
 
         $output .= "\n## Route Details\n\n";
-        $output .= "Routes are configured in [`config/routes.php`](../config/routes.php) using League\\Route.\n";
+        $output .= "Routes are configured in [`config/routes.php`](../../config/routes.php) using League\\Route.\n";
         $output .= "The `#[Route]` attribute on handler methods is used for documentation purposes.\n";
 
         file_put_contents(self::OUTPUT_DIR . '/routes.md', $output);
@@ -865,6 +893,7 @@ final readonly class MethodDoc
      */
     public function __construct(
         public string $name,
+        public ?string $filepath,
         public string $summary,
         public string $description,
         public array $parameters,

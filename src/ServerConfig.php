@@ -2,25 +2,26 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer;
 
+use Closure;
 use FediE2EE\PKD\Extensions\Registry;
-use FediE2EE\PKDServer\Meta\Params;
-use GuzzleHttp\Client;
+use FediE2EE\PKDServer\{
+    Exceptions\DependencyException,
+    Interfaces\RateLimitInterface,
+    Meta\Params
+};
 use FediE2EE\PKDServer\Dependency\{
     HPKE,
     SigningKeys
 };
-use FediE2EE\PKDServer\Interfaces\RateLimitInterface;
-use FediE2EE\PKDServer\Exceptions\DependencyException;
+use GuzzleHttp\Client;
 use League\Route\Router;
 use Monolog\Logger;
-use ParagonIE\Certainty\Exception\CertaintyException;
 use ParagonIE\Certainty\Fetch;
 use ParagonIE\CipherSweet\CipherSweet;
 use ParagonIE\EasyDB\EasyDB;
 use Predis\Client as RedisClient;
-use SodiumException;
-use Twig\Environment;
 use Throwable;
+use Twig\Environment;
 use function is_null;
 
 class ServerConfig
@@ -30,6 +31,7 @@ class ServerConfig
     private ?Registry $auxDataRegistry = null;
     private ?CipherSweet $ciphersweet = null;
     private ?EasyDB $db = null;
+    private ?Client $httpClient = null;
     private ?Fetch $caCertFetch = null;
     private ?HPKE $hpke = null;
     private ?RedisClient $redis = null;
@@ -39,7 +41,15 @@ class ServerConfig
     private ?SigningKeys $signingKeys = null;
     private ?Environment $twig = null;
 
-    public function __construct(private readonly Params $params) {}
+    public function __construct(
+        private readonly Params $params,
+        private readonly ?Closure $clock = null
+    ) {}
+
+    public function now(): int
+    {
+        return $this->clock ? ($this->clock)() : time();
+    }
 
     /**
      * @throws DependencyException
@@ -69,14 +79,15 @@ class ServerConfig
         return $this->auxDataRegistry;
     }
 
-    /**
-     * @throws CertaintyException
-     * @throws DependencyException
-     * @throws SodiumException
-     */
+    public function withHttpClient(Client $client): static
+    {
+        $this->httpClient = $client;
+        return $this;
+    }
+
     public function getGuzzle(): Client
     {
-        return new Client([
+        return $this->httpClient ?? new Client([
             'verify' => $this->getCaCertFetch()->getLatestBundle()->getFilePath()
         ]);
     }

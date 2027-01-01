@@ -3,8 +3,10 @@ declare(strict_types=1);
 namespace FediE2EE\PKDServer\Tests\Traits;
 
 use FediE2EE\PKDServer\Exceptions\ProtocolException;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
-use FediE2EE\PKDServer\Traits\TOTPTrait;
+use FediE2EE\PKDServer\Traits\{
+    ConfigTrait,
+    TOTPTrait
+};
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 
@@ -47,6 +49,34 @@ class TOTPTraitTest extends TestCase
         $class->throwIfTimeOutsideWindow(time() - $maxLife + 1);
         $this->expectException(ProtocolException::class);
         $class->throwIfTimeOutsideWindow(time() - $maxLife - 1);
+    }
+
+    public function testVerificationWindow(): void
+    {
+        $class = $this->getDummyClass();
+        $secret = str_repeat('A', 32);
+        $now = 1765761080;
+        $window = $class::TOTP_WINDOW_TIME;
+        $currentStep = intdiv($now, $window);
+
+        $current = $class::generateTOTP($secret, $now);
+        $this->assertSame($currentStep, $class::verifyTOTP($secret, $current, time: $now));
+
+        $previous = $class::generateTOTP($secret, $now - $window);
+        $this->assertSame($currentStep - 1, $class::verifyTOTP($secret, $previous, time: $now));
+
+        $twoWindowsAgo = $class::generateTOTP($secret, $now - 2 * $window);
+        $this->assertSame($currentStep - 2, $class::verifyTOTP($secret, $twoWindowsAgo, time: $now));
+
+        $expired = $class::generateTOTP($secret, $now - 3 * $window);
+        $this->assertNull($class::verifyTOTP($secret, $expired, time: $now));
+        $this->assertNull($class::verifyTOTP($secret, $expired, windows: 3, time: $now));
+
+        $next = $class::generateTOTP($secret, $now + $window);
+        $this->assertNull($class::verifyTOTP($secret, $next, time: $now));
+
+        $twoWindowsAhead = $class::generateTOTP($secret, $now + 2 * $window);
+        $this->assertNull($class::verifyTOTP($secret, $twoWindowsAhead, time: $now));
     }
 
     public function testGenerateTotp(): void

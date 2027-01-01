@@ -2,762 +2,418 @@
 declare(strict_types=1);
 namespace FediE2EE\PKDServer\Scheduled;
 
-use FediE2EE\PKDServer\Exceptions\{
-    CacheException,
-    DependencyException,
-    ProtocolException,
-    ScheduledTaskException,
-    TableException
-};
 use DateMalformedStringException;
-use DateTimeImmutable;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    CryptoException,
-    HttpSignatureException,
-    JsonException,
-    NotImplementedException
-};
 use FediE2EE\PKD\Crypto\{
+    Enums\ProtocolVersion,
+    Exceptions\BundleException,
+    Exceptions\CryptoException,
+    Exceptions\HttpSignatureException,
+    Exceptions\InputException,
+    Exceptions\JsonException,
+    Exceptions\NotImplementedException,
     HttpSignature,
-    Merkle\InclusionProof,
-    Revocation
+    Merkle\Tree,
+    Protocol\Cosignature,
+    PublicKey
 };
-use FediE2EE\PKD\Crypto\Protocol\{
-    Cosignature,
-    HistoricalRecord
+use FediE2EE\PKDServer\{
+    Exceptions\CacheException,
+    Exceptions\DependencyException,
+    Exceptions\ProtocolException,
+    Exceptions\TableException,
+    Protocol\ReplayState,
+    ServerConfig,
+    Tables\Records\Peer,
+    Tables\ReplicaHistory,
+    Traits\ConfigTrait
 };
-use FediE2EE\PKDServer\ServerConfig;
-use FediE2EE\PKDServer\Traits\ConfigTrait;
-use FediE2EE\PKDServer\Tables\Records\Peer;
-use ParagonIE\CipherSweet\Exception\{
-    ArrayKeyException,
-    BlindIndexNotFoundException,
-    CipherSweetException,
-    CryptoOperationException,
-    InvalidCiphertextException
-};
-use FediE2EE\PKDServer\Tables\{
-    Peers,
-    ReplicaActors,
-    ReplicaAuxData,
-    ReplicaHistory,
-    ReplicaPublicKeys
-};
-use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Client;
-use Monolog\Logger;
+use GuzzleHttp\Exception\GuzzleException;
+use JsonException as BaseJsonException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use ParagonIE\EasyDB\EasyDB;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
 use Random\RandomException;
 use SodiumException;
+use SplTempFileObject;
 use Throwable;
-use function count, is_array, is_string, json_decode, json_last_error_msg, random_bytes, urlencode;
 
-/**
- * Perform witness co-signatures for third-porty Public Key Directory instances.
- */
 class Witness
 {
     use ConfigTrait;
-    private readonly EasyDB $db;
+
     private readonly Client $http;
-    private readonly Logger $logger;
-    private readonly Peers $peers;
 
-    private readonly ReplicaActors $replicaActors;
+    public function __construct(ServerConfig $config, ?Client $http = null)
+    {
+        $this->config = $config;
+        $this->http = $http ?? $config->getGuzzle();
+    }
 
-    // @phpstan-ignore property.onlyWritten
-    private readonly ReplicaAuxData $replicaAuxData;
-    private readonly ReplicaHistory $replicaHistory;
-    private readonly ReplicaPublicKeys $replicaPublicKeys;
-    private readonly HttpSignature $rfc9421;
+    /**
+     * A single path component cannot change the configured peer's origin.
+     *
+     * @psalm-taint-escape ssrf
+     */
+    private static function pathSegment(string $value): string
+    {
+        return rawurlencode($value);
+    }
 
     /**
      * @throws CacheException
-     * @throws DependencyException
-     * @throws TableException
-     */
-    public function __construct(?ServerConfig $config)
-    {
-        if (is_null($config)) {
-            throw new DependencyException('ServerConfig is required');
-        }
-        $this->config = $config;
-        $this->db = $config->getDB();
-        $peers = $this->table('Peers');
-        if (!($peers instanceof Peers)) {
-            throw new TableException('Could not load table class for Peers');
-        }
-        $this->peers = $peers;
-        $this->http = $config->getGuzzle();
-        $this->logger = $config->getLogger();
-        $this->rfc9421 = new HttpSignature();
-
-        // For replication support:
-        $replicaActors = $this->table('ReplicaActors');
-        if (!($replicaActors instanceof ReplicaActors)) {
-            throw new TableException('Could not load table class for Replica Actors');
-        }
-        $this->replicaActors = $replicaActors;
-        $replicaAuxData = $this->table('ReplicaAuxData');
-        if (!($replicaAuxData instanceof ReplicaAuxData)) {
-            throw new TableException('Could not load table class for Replica AuxData');
-        }
-        $this->replicaAuxData = $replicaAuxData;
-        $replicaHistory = $this->table('ReplicaHistory');
-        if (!($replicaHistory instanceof ReplicaHistory)) {
-            throw new TableException('Could not load table class for Replica History');
-        }
-        $this->replicaHistory = $replicaHistory;
-        $replicaPublicKeys = $this->table('ReplicaPublicKeys');
-        if (!($replicaPublicKeys instanceof ReplicaPublicKeys)) {
-            throw new TableException('Could not load table class for Replica PublicKeys');
-        }
-        $this->replicaPublicKeys = $replicaPublicKeys;
-    }
-
-    /**
      * @throws CryptoException
      * @throws DateMalformedStringException
+     * @throws DependencyException
      * @throws SodiumException
+     * @throws TableException
      */
     public function run(): void
     {
-        foreach ($this->peers->listAll() as $peer) {
-            try {
-                $this->witnessFor($peer);
-            } catch (Throwable $ex) {
-                if ($this->db->inTransaction()) {
-                    $this->db->rollBack();
+        foreach ($this->peersTable()->listAll() as $peer) {
+            if ($peer->cosign || $peer->replicate) {
+                try {
+                    $this->witnessFor($peer);
+                } catch (Throwable $e) {
+                    $this->config()->getLogger()->error($e->getMessage());
                 }
-                $this->logger->error($ex->getMessage(), $ex->getTrace());
             }
         }
     }
 
     /**
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
+     * @param array<string, mixed>|null $post
+     * @return array<string, mixed>
+     *
+     * @throws BaseJsonException
      * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws DependencyException
      * @throws GuzzleException
      * @throws HttpSignatureException
-     * @throws InvalidCiphertextException
-     * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
      * @throws ProtocolException
-     * @throws RandomException
-     * @throws ScheduledTaskException
      * @throws SodiumException
-     * @throws TableException
      */
-    protected function witnessFor(Peer $peer): void
+    private function request(Peer $peer, string $path, string $context, ?array $post = null): array
     {
-        if ($this->db->inTransaction()) {
-            $this->db->rollBack();
+        $options = ['allow_redirects' => false, 'connect_timeout' => 5, 'timeout' => 15];
+        if ($post !== null) {
+            $options['json'] = $post;
         }
-        if (!$peer->cosign && !$peer->replicate) {
-            throw new ScheduledTaskException('Neither cosigning nor replication are enabled for this peer');
+        $response = $this->http->request(
+            $post === null ? 'GET' : 'POST',
+            $peer->logUrl() . $path,
+            $options
+        );
+        if ($response->getStatusCode() !== 200) {
+            throw new ProtocolException('Unauthenticated peer response');
         }
-        // Try to lock the table in case another process hits it too:
-        switch ($this->db->getDriver()) {
-            case 'pgsql':
-            case 'mysql':
-                $this->db->beginTransaction();
-                $this->db->cell(
-                    "SELECT incrementaltreestate FROM pkd_peers WHERE peerid = ? FOR UPDATE",
-                    $peer->primaryKey
-                );
-                break;
-            case "sqlite":
-                $this->db->exec("PRAGMA busy_timeout=5000");
-                $this->db->beginTransaction();
-                $this->db->cell(
-                    "SELECT incrementaltreestate FROM pkd_peers WHERE peerid = ?",
-                    $peer->primaryKey
-                );
-                break;
-            default:
-                throw new NotImplementedException('Database driver support not implemented');
+        if (!(new HttpSignature())->verifyBody($peer->publicKey, $response, ['@status', 'content-type'])) {
+            throw new ProtocolException('Unauthenticated peer response');
         }
-        if (!$this->db->inTransaction()) {
-            throw new DependencyException('DB transaction failed');
+        $data = self::jsonDecode((string) $response->getBody());
+        if (($data['!pkd-context'] ?? '') !== 'fedi-e2ee:v1/api/' . $context) {
+            throw new ProtocolException('Invalid peer response context');
         }
-
-        // Let's begin by fetching some hashes since the latest
-        $response1 = $this->getHashesSince($peer);
-        if (!isset($response1['records']) || !is_array($response1['records'])) {
-            $this->db->rollBack();
-            throw new ProtocolException('Invalid peer response: missing or non-array records');
-        }
-        if (count($response1['records']) < 1) {
-            // We have nothing else to do here:
-            $peer->modified = new DateTimeImmutable('NOW');
-            $this->peers->save($peer);
-            $this->db->commit();
-            return;
-        }
-
-        // Let's verify then cosign the Merkle tree:
-        $cosignature = new Cosignature($peer->tree);
-        foreach ($response1['records'] as $record) {
-            try {
-                $expectedMerkleRoot = $record['merkle-root'];
-                $historical = new HistoricalRecord(
-                    $record['encrypted-message'],
-                    $record['publickeyhash'],
-                    $record['signature'],
-                );
-                $cosignature->append($historical, $expectedMerkleRoot);
-                $inclusionProof = $cosignature
-                    ->getTree()
-                    ->getInclusionProof(
-                        $historical->serializeForMerkle()
-                    );
-            } catch (Throwable $ex) {
-                // Log error, bail out;
-                $this->logger->error($ex->getMessage(), $ex->getTrace());
-                $this->db->rollBack();
-                return;
-            }
-            // Let's calculate a cosignature:
-            $cosigned = $cosignature->cosign(
-                $this->config()->getSigningKeys()->secretKey,
-                $this->config()->getParams()->hostname
-            );
-
-            // Replicate first, before sharing cosignature upstream
-            if ($peer->replicate) {
-                if (!$this->replicate($peer, $record, $cosigned, $inclusionProof)) {
-                    $this->db->rollBack();
-                    throw new CryptoException('Replication failed and no other exception was thrown');
-                }
-            }
-            // Share cosignature only after replication succeeds
-            if ($peer->cosign) {
-                if (!$this->cosign($peer, $cosigned, $expectedMerkleRoot)) {
-                    $this->db->rollBack();
-                    throw new CryptoException('Invalid HTTP Signature from peer response');
-                }
-            }
-            // Save progress:
-            $peer->tree = $cosignature->getTree();
-            $this->peers->save($peer);
-        }
-        // Commit after all records are processed
-        $this->db->commit();
+        return $data;
     }
 
     /**
-     * @throws DependencyException
+     * @return array<string, string>
+     *
+     * @throws BaseJsonException
+     * @throws CryptoException
      * @throws GuzzleException
      * @throws HttpSignatureException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws ProtocolException
      * @throws SodiumException
      */
-    protected function cosign(Peer $peer, string $cosigned, string $expectedMerkleRoot): bool
+    public function keyHints(Peer $peer, string $actorId): array
     {
-        // Let's send the cosignature to the peer:
-        $response = $this->http->request(
-            'POST',
-            'https://' . $peer->hostname . '/api/history/cosign/' . urlencode($expectedMerkleRoot),
-            [
-                'json' => [
-                    'witness' => $this->config()->getParams()->hostname,
-                    'cosigned' => $cosigned,
-                ]
-            ]
+        $list = $this->request(
+            $peer,
+            '/api/actor/' . self::pathSegment($actorId) . '/keys',
+            'actor/get-keys'
         );
-        return $this->rfc9421->verify($peer->publicKey, $response);
-    }
-
-    /**
-     * @param array<string, mixed> $record
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws RandomException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function replicate(
-        Peer $peer,
-        array $record,
-        string $cosigned,
-        InclusionProof $proof
-    ): bool {
-        // 1. Create a Merkle Leaf
-        $leaf = $this->replicaHistory->createLeaf($record, $cosigned, $proof);
-        $this->replicaHistory->save($peer, $leaf);
-
-        // 2. Check if we have decrypted message from source server
-        // The source server provides the decrypted message contents in 'message'
-        $decryptedMessage = $record['message'] ?? null;
-        if (!is_array($decryptedMessage) || empty($decryptedMessage)) {
-            // No decrypted message available, skip action processing
-            return true;
+        if (($list['actor-id'] ?? null) !== $actorId) {
+            throw new ProtocolException('Invalid source key list');
         }
-
-        // 3. Get the action type from the decrypted message
-        $action = $decryptedMessage['action'] ?? null;
-        if (empty($action) || !is_string($action)) {
-            return true;
+        if (!is_array($list['public-keys'] ?? null)) {
+            throw new ProtocolException('Invalid source key list');
         }
-
-        // 4. Process the action with decrypted message data
-        $leafId = $this->getReplicaLeafId($peer, $leaf->root);
-        $this->processReplicatedAction($peer, $action, $decryptedMessage, $leafId);
-
-        return true;
-    }
-
-    /**
-     * Process the replicated action and update replica tables.
-     *
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     * @throws RandomException
-     */
-    protected function processReplicatedAction(
-        Peer $peer,
-        string $action,
-        array $message,
-        int $leafId
-    ): void {
-        match ($action) {
-            'AddKey' =>
-                $this->processAddKey($peer, $message, $leafId),
-            'RevokeKey' =>
-                $this->processRevokeKey($peer, $message, $leafId),
-            'RevokeKeyThirdParty' =>
-                $this->processRevokeKeyThirdParty($peer, $message, $leafId),
-            'AddAuxData' =>
-                $this->processAddAuxData($peer, $message, $leafId),
-            'RevokeAuxData' =>
-                $this->processRevokeAuxData($peer, $message, $leafId),
-            'Fireproof' =>
-                $this->processFireproof($peer, $message),
-            'UndoFireproof' =>
-                $this->processUndoFireproof($peer, $message),
-            'MoveIdentity' =>
-                $this->processMoveIdentity($peer, $message, $leafId),
-            'BurnDown' =>
-                $this->processBurnDown($peer, $message),
-            'Checkpoint' =>
-                null, // Checkpoints don't affect replica data
-            default =>
-                $this->logger->warning("Unknown action for replication: {$action}"),
-        };
-    }
-
-    /**
-     * @throws TableException
-     */
-    protected function getReplicaLeafId(Peer $peer, string $root): int
-    {
-        $id = $this->db->cell(
-            "SELECT replicahistoryid FROM pkd_replica_history WHERE peer = ? AND root = ?",
-            $peer->getPrimaryKey(),
-            $root
-        );
-        return (int) $id;
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     * @throws RandomException
-     */
-    protected function processAddKey(Peer $peer, array $message, int $leafId): void
-    {
-        $actor = $message['actor'] ?? '';
-        $publicKeyStr = $message['public-key'] ?? '';
-        if (empty($actor) || empty($publicKeyStr)) {
-            return;
+        $hints = [];
+        foreach ($list['public-keys'] as $row) {
+            if (!is_string($row['key-id'] ?? null)) {
+                throw new ProtocolException('Invalid source key identifier');
+            }
+            if ($row['key-id'] === '') {
+                throw new ProtocolException('Invalid source key identifier');
+            }
+            if (isset($hints[$row['entry']])) {
+                throw new ProtocolException('Invalid source key identifier');
+            }
+            $hints[$row['entry']] = $row['key-id'];
         }
-        $peerID = $peer->getPrimaryKey();
-        if (!$peer->hasPrimaryKey()) {
-            return;
-        }
-
-        // Find or create actor
-        $replicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $actor);
-        if ($replicaActor === null) {
-            $actorId = $this->replicaActors->createSimpleForPeer($peer, $actor);
-        } else {
-            $actorId = $replicaActor->primaryKey;
-        }
-
-        // Generate a new key_id for this replica (server-generated, not from protocol)
-        $keyId = Base64UrlSafe::encodeUnpadded(random_bytes(32));
-
-        // Get the blind index for the public key
-        $cipher = $this->replicaPublicKeys->getCipher();
-        [$encrypted, $indexes] = $cipher->prepareRowForStorage([
-            'peer' => $peerID,
-            'actor' => $actorId,
-            'publickey' => $publicKeyStr,
-            'key_id' => $keyId,
-            'insertleaf' => $leafId,
-            'trusted' => true,
-        ]);
-        $encrypted['publickey_idx'] = self::blindIndexValue($indexes['publickey_idx']);
-        $this->db->insert('pkd_replica_actors_publickeys', $encrypted);
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processRevokeKey(Peer $peer, array $message, int $leafId): void
-    {
-        $actor = $message['actor'] ?? '';
-        $publicKeyStr = $message['public-key'] ?? '';
-        if (empty($actor) || empty($publicKeyStr)) {
-            return;
-        }
-
-        $replicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $actor);
-        if ($replicaActor === null) {
-            return; // Actor not found, nothing to revoke
-        }
-
-        // Look up the key by its public key content via blind index
-        $cipher = $this->replicaPublicKeys->getCipher();
-        $bi = $cipher->getBlindIndex('publickey_idx', ['publickey' => $publicKeyStr]);
-
-        $this->db->update(
-            'pkd_replica_actors_publickeys',
-            [
-                'trusted' => false,
-                'revokeleaf' => $leafId,
-            ],
-            [
-                'peer' => $peer->getPrimaryKey(),
-                'actor' => $replicaActor->primaryKey,
-                'publickey_idx' => self::blindIndexValue($bi),
-            ]
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processRevokeKeyThirdParty(Peer $peer, array $message, int $leafId): void
-    {
-        // RevokeKeyThirdParty contains a revocation token with the public key embedded
-        $token = $message['revocation-token'] ?? '';
-        if (empty($token)) {
-            return;
-        }
-        $revocation = new Revocation();
-        [$publicKey, $signed, $signature] = $revocation->decode($token);
-        if (!$publicKey->verify($signature, $signed)) {
-            $this->logger->warning('Invalid revocation token signature during replication');
-            return;
-        }
-
-        // Look up the key by its public key content via blind index
-        $cipher = $this->replicaPublicKeys->getCipher();
-        $bi = $cipher->getBlindIndex('publickey_idx', ['publickey' => $publicKey->toString()]);
-
-        // Find all actors with this key and revoke it
-        $rows = $this->db->run(
-            "SELECT actor FROM pkd_replica_actors_publickeys
-             WHERE peer = ? AND publickey_idx = ? AND trusted",
-            $peer->getPrimaryKey(),
-            self::blindIndexValue($bi)
-        );
-
-        $biStr = self::blindIndexValue($bi);
-        foreach ($rows as $row) {
-            $this->db->update(
-                'pkd_replica_actors_publickeys',
-                [
-                    'trusted' => false,
-                    'revokeleaf' => $leafId,
-                ],
-                [
-                    'peer' => $peer->getPrimaryKey(),
-                    'actor' => $row['actor'],
-                    'publickey_idx' => $biStr,
-                ]
-            );
-        }
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processAddAuxData(Peer $peer, array $message, int $leafId): void
-    {
-        $actor = $message['actor'] ?? '';
-        $auxType = $message['aux-type'] ?? '';
-        $auxData = $message['aux-data'] ?? '';
-        if (empty($actor) || empty($auxType)) {
-            return;
-        }
-
-        $replicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $actor);
-        if ($replicaActor === null) {
-            $actorId = $this->replicaActors->createSimpleForPeer($peer, $actor);
-        } else {
-            $actorId = $replicaActor->primaryKey;
-        }
-
-        $this->db->insert('pkd_replica_actors_auxdata', [
-            'peer' => $peer->getPrimaryKey(),
-            'actor' => $actorId,
-            'auxdatatype' => $auxType,
-            'auxdata' => $auxData,
-            'insertleaf' => $leafId,
-            'trusted' => true,
-        ]);
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processRevokeAuxData(Peer $peer, array $message, int $leafId): void
-    {
-        $actor = $message['actor'] ?? '';
-        $auxType = $message['aux-type'] ?? '';
-        if (empty($actor) || empty($auxType)) {
-            return;
-        }
-
-        $replicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $actor);
-        if ($replicaActor === null) {
-            return;
-        }
-
-        $this->db->update(
-            'pkd_replica_actors_auxdata',
-            [
-                'trusted' => false,
-                'revokeleaf' => $leafId,
-            ],
-            [
-                'peer' => $peer->getPrimaryKey(),
-                'actor' => $replicaActor->primaryKey,
-                'auxdatatype' => $auxType,
-            ]
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processFireproof(Peer $peer, array $message): void
-    {
-        $actor = $message['actor'] ?? '';
-        if (empty($actor)) {
-            return;
-        }
-
-        $replicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $actor);
-        if ($replicaActor === null) {
-            return;
-        }
-
-        $this->db->update(
-            'pkd_replica_actors',
-            ['fireproof' => true],
-            ['peer' => $peer->getPrimaryKey(), 'replicaactorid' => $replicaActor->primaryKey]
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processUndoFireproof(Peer $peer, array $message): void
-    {
-        $actor = $message['actor'] ?? '';
-        if (empty($actor)) {
-            return;
-        }
-
-        $replicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $actor);
-        if ($replicaActor === null) {
-            return;
-        }
-
-        $this->db->update(
-            'pkd_replica_actors',
-            ['fireproof' => false],
-            ['peer' => $peer->getPrimaryKey(), 'replicaactorid' => $replicaActor->primaryKey]
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processMoveIdentity(Peer $peer, array $message, int $leafId): void
-    {
-        $oldActor = $message['old-actor'] ?? '';
-        $newActor = $message['new-actor'] ?? '';
-        if (empty($oldActor) || empty($newActor)) {
-            return;
-        }
-
-        // Find old actor
-        $oldReplicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $oldActor);
-        if ($oldReplicaActor === null) {
-            return;
-        }
-
-        // Create new actor
-        $newActorId = $this->replicaActors->createSimpleForPeer($peer, $newActor);
-
-        // Move keys to new actor
-        $this->db->update(
-            'pkd_replica_actors_publickeys',
-            ['actor' => $newActorId],
-            ['peer' => $peer->getPrimaryKey(), 'actor' => $oldReplicaActor->primaryKey, 'trusted' => true]
-        );
-
-        // Move aux data to new actor
-        $this->db->update(
-            'pkd_replica_actors_auxdata',
-            ['actor' => $newActorId],
-            ['peer' => $peer->getPrimaryKey(), 'actor' => $oldReplicaActor->primaryKey, 'trusted' => true]
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $message
-     * @throws ArrayKeyException
-     * @throws BlindIndexNotFoundException
-     * @throws CipherSweetException
-     * @throws CryptoException
-     * @throws CryptoOperationException
-     * @throws InvalidCiphertextException
-     * @throws SodiumException
-     * @throws TableException
-     */
-    protected function processBurnDown(Peer $peer, array $message): void
-    {
-        $actor = $message['actor'] ?? '';
-        if (empty($actor)) {
-            return;
-        }
-
-        $replicaActor = $this->replicaActors->searchForActor($peer->getPrimaryKey(), $actor);
-        if ($replicaActor === null) {
-            return;
-        }
-
-        // BurnDown: revoke all keys and aux data for this actor
-        $this->db->update(
-            'pkd_replica_actors_publickeys',
-            ['trusted' => false],
-            ['peer' => $peer->getPrimaryKey(), 'actor' => $replicaActor->primaryKey]
-        );
-        $this->db->update(
-            'pkd_replica_actors_auxdata',
-            ['trusted' => false],
-            ['peer' => $peer->getPrimaryKey(), 'actor' => $replicaActor->primaryKey]
-        );
+        return $hints;
     }
 
     /**
      * @return array<string, mixed>
+     *
+     * @throws ProtocolException
+     */
+    public function getHashesSince(Peer $peer, ?string $cursor = null): array
+    {
+        return $this->request(
+            $peer,
+            '/api/history/since/' . self::pathSegment($cursor ?? $peer->latestRoot),
+            'history/since'
+        );
+    }
+
+    /**
+     * Recheck source disclosures on every replay. Only encrypted records are durable.
+     *
+     * @param array<string, mixed> $record
+     * @return array<string, mixed>
+     *
+     * @throws BaseJsonException
+     * @throws ProtocolException
+     * @throws SodiumException
+     */
+    public function disclose(Peer $peer, array $record): array
+    {
+        $committed = json_decode($record['encrypted-message'], true, flags: JSON_THROW_ON_ERROR);
+        if (in_array($committed['action'], ['Checkpoint', 'RevokeKeyThirdParty'], true)) {
+            return $committed;
+        }
+        $root = $record['merkle-root'];
+        $view = $this->request($peer, '/api/history/view/' . self::pathSegment($root), 'history/view');
+        foreach (['encrypted-message', 'dir-signature', 'dir-publickeyhash'] as $field) {
+            if ($view[$field] !== $record[$field]) {
+                throw new ProtocolException('Source view differs from saved entry');
+            }
+        }
+        $message = $view['message'] ?? throw new ProtocolException('Source disclosure unavailable');
+        $expected = $committed;
+        $expected['message'] = ReplayState::disclosure(
+            $committed['action'],
+            $committed['message'],
+            $message['message'] ?? null,
+            $committed['recent-merkle-root'] ?? ''
+        );
+        return $expected;
+    }
+
+    /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws CryptoException
-     * @throws GuzzleException
-     * @throws HttpSignatureException
+     * @throws DateMalformedStringException
+     * @throws DependencyException
+     * @throws InputException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws ProtocolException
+     * @throws SodiumException
+     * @throws TableException
+     */
+    public function replay(Peer $peer): ReplayState
+    {
+        $state = new ReplayState($this->config(), $peer->publicKey, $peer->logUrl(), $peer->getPrimaryKey());
+        $history = new ReplicaHistory($this->config());
+        while ($state->tree->getSize() < $peer->tree->getSize()) {
+            $page = $history->getHistorySince(
+                $peer->getPrimaryKey(),
+                $state->tree->getEncodedRoot(),
+                min(100, $peer->tree->getSize() - $state->tree->getSize())
+            );
+            if (!$page) {
+                throw new ProtocolException('Missing local replay history');
+            }
+            foreach ($page as $row) {
+                $row['message'] = $this->disclose($peer, $row);
+                $state->append($row);
+            }
+        }
+        if ($state->tree->getEncodedRoot() !== $peer->latestRoot) {
+            throw new ProtocolException('Saved witness state differs from replay');
+        }
+        if ($peer->tree->getEncodedRoot() !== $peer->latestRoot) {
+            throw new ProtocolException('Saved witness state differs from replay');
+        }
+        return $state;
+    }
+
+    /**
+     * @throws BaseJsonException
+     * @throws BundleException
+     * @throws CryptoException
+     * @throws DateMalformedStringException
+     * @throws DependencyException
+     * @throws InputException
+     * @throws JsonException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
      * @throws ProtocolException
      * @throws SodiumException
      */
-    public function getHashesSince(Peer $peer): array
+    private function fetchExtension(Peer $peer, ReplayState $state, int $size): SplTempFileObject
     {
-        $response = $this->http->get(
-            'https://' . $peer->hostname . '/api/history/since/' . urlencode($peer->latestRoot)
-        );
-        if (!$this->rfc9421->verify($peer->publicKey, $response)) {
-            throw new CryptoException('Invalid HTTP Signature from peer response');
+        // Spill only encrypted replica rows to disk while validating the entire advertised prefix.
+        $rows = new SplTempFileObject();
+        $history = new ReplicaHistory($this->config());
+        while ($state->tree->getSize() < $size) {
+            $page = $this->getHashesSince($peer, $state->tree->getEncodedRoot());
+            if (empty($page['records'])) {
+                throw new ProtocolException('Incomplete peer history');
+            }
+            if (!array_is_list($page['records'])) {
+                throw new ProtocolException('Incomplete peer history');
+            }
+            foreach ($page['records'] as $row) {
+                $row['message'] ??= $this->disclose($peer, $row);
+                $entry = $state->append($row);
+                $leaf = $history->createLeaf($row, '', $state->tree->getInclusionProof($entry));
+                $line = self::jsonEncode($leaf->toArray()) . "\n";
+                if ($rows->fwrite($line) !== strlen($line)) {
+                    throw new ProtocolException('Could not stage replica history');
+                }
+                if ($state->tree->getSize() === $size) {
+                    break;
+                }
+            }
         }
-        $body = $response->getBody()->getContents();
-        if (!$body) {
-            throw new ProtocolException('Invalid response body');
+        $rows->rewind();
+        return $rows;
+    }
+
+    /**
+     * @throws ProtocolException
+     * @throws TableException
+     */
+    private function assertPeerUnchanged(Peer $peer, Peer $current): void
+    {
+        $error = 'Peer configuration or validated head changed during replay';
+        if ($current->getPrimaryKey() !== $peer->getPrimaryKey()) {
+            throw new ProtocolException($error);
         }
-        $json = json_decode($body, true);
-        if (!is_array($json)) {
-            throw new JsonException('Invalid JSON response: ' . json_last_error_msg());
+        if (!hash_equals($current->latestRoot, $peer->latestRoot)) {
+            throw new ProtocolException($error);
         }
-        return $json;
+        if ($current->tree->getSize() !== $peer->tree->getSize()) {
+            throw new ProtocolException($error);
+        }
+        if (!hash_equals($current->tree->getEncodedRoot(), $peer->latestRoot)) {
+            throw new ProtocolException($error);
+        }
+        if ($current->logUrl() !== $peer->logUrl()) {
+            throw new ProtocolException($error);
+        }
+        if ($current->publicKey->toString() !== $peer->publicKey->toString()) {
+            throw new ProtocolException($error);
+        }
+        if ($current->cosign !== $peer->cosign) {
+            throw new ProtocolException($error);
+        }
+        if ($current->replicate !== $peer->replicate) {
+            throw new ProtocolException($error);
+        }
+    }
+
+    /**
+     * @throws BaseJsonException
+     * @throws CacheException
+     * @throws CryptoException
+     * @throws DateMalformedStringException
+     * @throws DependencyException
+     * @throws InputException
+     * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws ProtocolException
+     * @throws RandomException
+     * @throws SodiumException
+     * @throws TableException
+     * @throws Throwable
+     */
+    protected function witnessFor(Peer $peer): void
+    {
+        $head = $this->request($peer, '/api/history', 'history');
+        $size = Tree::decodeCoordinate($head['tree-size']);
+        ProtocolVersion::V1->decodeMerkleRoot($head['merkle-root']);
+        if ($size < $peer->tree->getSize()) {
+            throw new ProtocolException('Peer history rolled back');
+        }
+        $state = $this->replay($peer);
+        $rows = $this->fetchExtension($peer, $state, $size);
+        $root = $state->tree->getEncodedRoot();
+        if (!hash_equals($root, $head['merkle-root'])) {
+            throw new ProtocolException('Replayed head differs from advertised head');
+        }
+        $encodedTree = Base64UrlSafe::encodeUnpadded($state->tree->toJson());
+        $db = $this->config()->getDb();
+        $token = null;
+        $db->beginTransaction();
+        try {
+            // Validate the saved starting position again under the write lock.
+            $db->run('UPDATE pkd_peers SET latestroot = latestroot WHERE peerid = ?', $peer->getPrimaryKey());
+            $current = $this->peersTable()->getPeerByUniqueId($peer->uniqueId);
+            $this->assertPeerUnchanged($peer, $current);
+
+            $history = new ReplicaHistory($this->config());
+            for ($index = $peer->tree->getSize(); $index < $size; ++$index) {
+                $history->saveRow($current, self::jsonDecode($rows->fgets()));
+            }
+            $current->tree = $state->tree;
+            $current->latestRoot = $root;
+            $db->update('pkd_peers', [
+                'latestroot' => $root,
+                'incrementaltreestate' => $encodedTree,
+            ], ['peerid' => $current->getPrimaryKey()]);
+            foreach ($head['witnesses'] ?? [] as $evidence) {
+                $origin = $evidence['witness'];
+                $pinned = $db->cell('SELECT publickey FROM pkd_merkle_witnesses WHERE origin = ?', $origin);
+                if (is_string($pinned) && $pinned !== '') {
+                    $history->saveWitness(
+                        $current,
+                        $origin,
+                        PublicKey::fromString($pinned),
+                        $evidence['cosignature']
+                    );
+                }
+            }
+            if ($peer->cosign) {
+                $keys = $this->config()->getSigningKeys();
+                $token = (new Cosignature($state->tree))->cosign($keys->secretKey, $peer->logUrl());
+                $history->saveWitness($current, $this->config()->getParams()->hostname, $keys->publicKey, $token);
+            }
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+        $peer->tree = $state->tree;
+        $peer->latestRoot = $root;
+        if ($token !== null) {
+            $reply = $this->request(
+                $peer,
+                '/api/history/cosign/' . self::pathSegment($peer->latestRoot),
+                'history/cosign',
+                [
+                    'witness' => $this->config()->getParams()->hostname,
+                    'cosigned' => $token,
+                ]
+            );
+            if (($reply['success'] ?? null) !== true) {
+                throw new ProtocolException('Peer rejected witness cosignature');
+            }
+        }
     }
 }

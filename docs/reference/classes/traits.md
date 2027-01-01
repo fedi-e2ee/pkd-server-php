@@ -12,6 +12,7 @@ Namespace: `FediE2EE\PKDServer\Traits`
 - [NetworkTrait](#networktrait) - trait
 - [ProtocolMethodTrait](#protocolmethodtrait) - trait
 - [ReqTrait](#reqtrait) - trait
+- [SnapshotTrait](#snapshottrait) - trait
 - [TOTPTrait](#totptrait) - trait
 - [TableRecordTrait](#tablerecordtrait) - trait
 
@@ -33,7 +34,7 @@ Namespace: `FediE2EE\PKDServer\Traits`
 
 ### Methods
 
-#### [`getVerifiedStream`](../../../src/Traits/ActivityStreamsTrait.php#L39-L62)
+#### [`getVerifiedStream`](../../../src/Traits/ActivityStreamsTrait.php#L41-L68)
 
 Returns `FediE2EE\PKDServer\ActivityPub\ActivityStream`
 
@@ -41,9 +42,9 @@ Returns `FediE2EE\PKDServer\ActivityPub\ActivityStream`
 
 - `$message`: `Psr\Http\Message\ServerRequestInterface`
 
-**Throws:** `ActivityPubException`, `CertaintyException`, `CryptoException`, `DependencyException`, `FetchException`, `HttpSignatureException`, `InvalidArgumentException`, `NotImplementedException`, `SodiumException`
+**Throws:** `ActivityPubException`, `CertaintyException`, `CryptoException`, `DependencyException`, `FetchException`, `HttpSignatureException`, `InvalidArgumentException`, `NotImplementedException`, `SodiumException`, `MLDSAInternalException`
 
-#### [`appCache`](../../../src/Traits/ActivityStreamsTrait.php#L46-L49)
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -54,7 +55,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Traits/ActivityStreamsTrait.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -64,7 +65,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Traits/ActivityStreamsTrait.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -72,13 +73,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Traits/ActivityStreamsTrait.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Traits/ActivityStreamsTrait.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -88,7 +89,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Traits/ActivityStreamsTrait.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -98,7 +99,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Traits/ActivityStreamsTrait.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -106,7 +107,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Traits/ActivityStreamsTrait.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -116,7 +117,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Traits/ActivityStreamsTrait.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -126,7 +127,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Traits/ActivityStreamsTrait.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -134,7 +135,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Traits/ActivityStreamsTrait.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -144,7 +145,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Traits/ActivityStreamsTrait.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -154,7 +155,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Traits/ActivityStreamsTrait.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -165,7 +166,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Traits/ActivityStreamsTrait.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -174,7 +175,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Traits/ActivityStreamsTrait.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -184,7 +185,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Traits/ActivityStreamsTrait.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -194,7 +195,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Traits/ActivityStreamsTrait.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -216,7 +217,23 @@ static · Returns `string`
 
 ### Methods
 
-#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L13-L23)
+#### [`normalizeAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L21-L39)
+
+static · Returns `?string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`wireAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L41-L44)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$id`: `string`
+
+#### [`getAuxDataId`](../../../src/Traits/AuxDataIdTrait.php#L72-L83)
 
 static · Returns `string`
 
@@ -225,7 +242,7 @@ static · Returns `string`
 - `$auxDataType`: `string`
 - `$data`: `string`
 
-#### [`assertAllArrayKeysExist`](../../../src/Traits/AuxDataIdTrait.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -240,7 +257,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Traits/AuxDataIdTrait.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -253,7 +270,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Traits/AuxDataIdTrait.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -268,7 +285,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Traits/AuxDataIdTrait.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -284,7 +301,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Traits/AuxDataIdTrait.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -296,7 +313,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Traits/AuxDataIdTrait.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -308,7 +325,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Traits/AuxDataIdTrait.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -320,7 +337,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Traits/AuxDataIdTrait.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -330,7 +347,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Traits/AuxDataIdTrait.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -340,7 +357,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Traits/AuxDataIdTrait.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -379,7 +396,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -389,7 +406,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -397,13 +414,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Traits/ConfigTrait.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -413,7 +430,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -423,7 +440,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -431,7 +448,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -441,7 +458,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Traits/ConfigTrait.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -451,7 +468,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -459,7 +476,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -469,7 +486,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -479,7 +496,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -490,7 +507,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -499,7 +516,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Traits/ConfigTrait.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -509,7 +526,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Traits/ConfigTrait.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -519,7 +536,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Traits/ConfigTrait.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -553,11 +570,11 @@ Returns `bool`
 
 **Throws:** `DependencyException`
 
-#### [`time`](../../../src/Traits/HttpCacheTrait.php#L44-L47)
+#### [`time`](../../../src/Traits/ReqTrait.php#L50-L53)
 
 Returns `string`
 
-#### [`canonicalizeActor`](../../../src/Traits/HttpCacheTrait.php#L58-L66)
+#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L64-L72)
 
 Returns `string`
 
@@ -567,7 +584,7 @@ Returns `string`
 
 **Throws:** `CacheException`, `CertaintyException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
 
-#### [`error`](../../../src/Traits/HttpCacheTrait.php#L74-L77)
+#### [`error`](../../../src/Traits/ReqTrait.php#L85-L101)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -576,9 +593,9 @@ Returns `Psr\Http\Message\ResponseInterface`
 - `$message`: `string`
 - `$code`: `int` = 400
 
-**Throws:** `BaseJsonException`, `DependencyException`, `NotImplementedException`, `SodiumException`
+**Throws:** `BaseJsonException`, `CryptoException`, `DependencyException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`signResponse`](../../../src/Traits/HttpCacheTrait.php#L91-L113)
+#### [`signResponse`](../../../src/Traits/ReqTrait.php#L139-L161)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -590,7 +607,7 @@ Implements an RFC 9421 HTTP Message Signature with Ed25519 or ML-DSA-44.
 
 **Throws:** `CryptoException`, `DependencyException`, `MLDSAInternalException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`json`](../../../src/Traits/HttpCacheTrait.php#L129-L148)
+#### [`json`](../../../src/Traits/ReqTrait.php#L177-L196)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -604,7 +621,7 @@ Return a JSON response with HTTP Message Signature (from signResponse())
 
 **Throws:** `DependencyException`, `BaseJsonException`, `CryptoException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`twig`](../../../src/Traits/HttpCacheTrait.php#L158-L175)
+#### [`twig`](../../../src/Traits/ReqTrait.php#L206-L223)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -617,7 +634,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `DependencyException`, `LoaderError`, `RuntimeError`, `SyntaxError`
 
-#### [`appCache`](../../../src/Traits/HttpCacheTrait.php#L46-L49)
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -628,7 +645,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Traits/HttpCacheTrait.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -638,7 +655,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Traits/HttpCacheTrait.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -646,13 +663,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Traits/HttpCacheTrait.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Traits/HttpCacheTrait.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -662,7 +679,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Traits/HttpCacheTrait.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -672,7 +689,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Traits/HttpCacheTrait.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -680,7 +697,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Traits/HttpCacheTrait.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -690,7 +707,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Traits/HttpCacheTrait.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -700,7 +717,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Traits/HttpCacheTrait.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -708,7 +725,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Traits/HttpCacheTrait.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -718,7 +735,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Traits/HttpCacheTrait.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -728,7 +745,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Traits/HttpCacheTrait.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -739,7 +756,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Traits/HttpCacheTrait.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -748,7 +765,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Traits/HttpCacheTrait.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -758,7 +775,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Traits/HttpCacheTrait.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -768,7 +785,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Traits/HttpCacheTrait.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -828,7 +845,7 @@ static · Returns `string`
 
 ### Methods
 
-#### [`getRequestIPSubnet`](../../../src/Traits/NetworkTrait.php#L28-L42)
+#### [`getRequestIPSubnet`](../../../src/Traits/NetworkTrait.php#L27-L41)
 
 Returns `string`
 
@@ -841,7 +858,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`extractIPFromRequest`](../../../src/Traits/NetworkTrait.php#L47-L71)
+#### [`extractIPFromRequest`](../../../src/Traits/NetworkTrait.php#L46-L70)
 
 Returns `string`
 
@@ -850,7 +867,7 @@ Returns `string`
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 - `$trustedProxies`: `array` = []
 
-#### [`ipv4Mask`](../../../src/Traits/NetworkTrait.php#L76-L102)
+#### [`ipv4Mask`](../../../src/Traits/NetworkTrait.php#L75-L101)
 
 Returns `string`
 
@@ -861,7 +878,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`ipv6Mask`](../../../src/Traits/NetworkTrait.php#L107-L133)
+#### [`ipv6Mask`](../../../src/Traits/NetworkTrait.php#L106-L132)
 
 Returns `string`
 
@@ -872,7 +889,7 @@ Returns `string`
 
 **Throws:** `NetTraitException`
 
-#### [`stringToByteArray`](../../../src/Traits/NetworkTrait.php#L138-L145)
+#### [`stringToByteArray`](../../../src/Traits/NetworkTrait.php#L137-L140)
 
 static · Returns `array`
 
@@ -880,7 +897,7 @@ static · Returns `array`
 
 - `$str`: `string`
 
-#### [`byteArrayToString`](../../../src/Traits/NetworkTrait.php#L150-L153)
+#### [`byteArrayToString`](../../../src/Traits/NetworkTrait.php#L145-L148)
 
 static · Returns `string`
 
@@ -888,7 +905,7 @@ static · Returns `string`
 
 - `$array`: `array`
 
-#### [`getRequestActor`](../../../src/Traits/NetworkTrait.php#L155-L173)
+#### [`getRequestActor`](../../../src/Traits/NetworkTrait.php#L150-L169)
 
 Returns `?string`
 
@@ -896,7 +913,7 @@ Returns `?string`
 
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 
-#### [`getRequestDomain`](../../../src/Traits/NetworkTrait.php#L175-L183)
+#### [`getRequestDomain`](../../../src/Traits/NetworkTrait.php#L171-L179)
 
 Returns `?string`
 
@@ -932,11 +949,11 @@ Request Handler trait
 
 ### Methods
 
-#### [`time`](../../../src/Traits/ReqTrait.php#L44-L47)
+#### [`time`](../../../src/Traits/ReqTrait.php#L50-L53)
 
 Returns `string`
 
-#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L58-L66)
+#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L64-L72)
 
 Returns `string`
 
@@ -946,7 +963,7 @@ Returns `string`
 
 **Throws:** `CacheException`, `CertaintyException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
 
-#### [`error`](../../../src/Traits/ReqTrait.php#L74-L77)
+#### [`error`](../../../src/Traits/ReqTrait.php#L85-L101)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -955,9 +972,9 @@ Returns `Psr\Http\Message\ResponseInterface`
 - `$message`: `string`
 - `$code`: `int` = 400
 
-**Throws:** `BaseJsonException`, `DependencyException`, `NotImplementedException`, `SodiumException`
+**Throws:** `BaseJsonException`, `CryptoException`, `DependencyException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`signResponse`](../../../src/Traits/ReqTrait.php#L91-L113)
+#### [`signResponse`](../../../src/Traits/ReqTrait.php#L139-L161)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -969,7 +986,7 @@ Implements an RFC 9421 HTTP Message Signature with Ed25519 or ML-DSA-44.
 
 **Throws:** `CryptoException`, `DependencyException`, `MLDSAInternalException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`json`](../../../src/Traits/ReqTrait.php#L129-L148)
+#### [`json`](../../../src/Traits/ReqTrait.php#L177-L196)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -983,7 +1000,7 @@ Return a JSON response with HTTP Message Signature (from signResponse())
 
 **Throws:** `DependencyException`, `BaseJsonException`, `CryptoException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`twig`](../../../src/Traits/ReqTrait.php#L158-L175)
+#### [`twig`](../../../src/Traits/ReqTrait.php#L206-L223)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -996,7 +1013,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `DependencyException`, `LoaderError`, `RuntimeError`, `SyntaxError`
 
-#### [`appCache`](../../../src/Traits/ReqTrait.php#L46-L49)
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 
 Returns `FediE2EE\PKDServer\AppCache`
 
@@ -1007,7 +1024,7 @@ Returns `FediE2EE\PKDServer\AppCache`
 
 **Throws:** `DependencyException`
 
-#### [`table`](../../../src/Traits/ReqTrait.php#L56-L79)
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
 
 Returns `FediE2EE\PKDServer\Table`
 
@@ -1017,7 +1034,7 @@ Returns `FediE2EE\PKDServer\Table`
 
 **Throws:** `CacheException`, `DependencyException`, `TableException`
 
-#### [`injectConfig`](../../../src/Traits/ReqTrait.php#L81-L84)
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
 
 Returns `void`
 
@@ -1025,13 +1042,13 @@ Returns `void`
 
 - `$config`: `FediE2EE\PKDServer\ServerConfig`
 
-#### [`config`](../../../src/Traits/ReqTrait.php#L89-L99)
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
 
 Returns `FediE2EE\PKDServer\ServerConfig`
 
 **Throws:** `DependencyException`
 
-#### [`setWebFinger`](../../../src/Traits/ReqTrait.php#L104-L108)
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
 
 Returns `self`
 
@@ -1041,7 +1058,7 @@ This is intended for mocking in unit tests
 
 - `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
-#### [`webfinger`](../../../src/Traits/ReqTrait.php#L115-L122)
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
 
 Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
@@ -1051,7 +1068,7 @@ Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`parseUrlHost`](../../../src/Traits/ReqTrait.php#L128-L135)
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
 
 static · Returns `?string`
 
@@ -1059,7 +1076,7 @@ static · Returns `?string`
 
 - `$url`: `string`
 
-#### [`assertArray`](../../../src/Traits/ReqTrait.php#L143-L149)
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
 
 static · Returns `array`
 
@@ -1069,7 +1086,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`assertString`](../../../src/Traits/ReqTrait.php#L154-L160)
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
 
 static · Returns `string`
 
@@ -1079,7 +1096,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`assertStringOrNull`](../../../src/Traits/ReqTrait.php#L162-L171)
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
 
 static · Returns `?string`
 
@@ -1087,7 +1104,7 @@ static · Returns `?string`
 
 - `$value`: `mixed`
 
-#### [`assertInt`](../../../src/Traits/ReqTrait.php#L176-L185)
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
 
 static · Returns `int`
 
@@ -1097,7 +1114,7 @@ static · Returns `int`
 
 **Throws:** `TypeError`
 
-#### [`rowToStringArray`](../../../src/Traits/ReqTrait.php#L192-L202)
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
 
 static · Returns `array`
 
@@ -1107,7 +1124,7 @@ static · Returns `array`
 
 **Throws:** `TypeError`
 
-#### [`decryptedString`](../../../src/Traits/ReqTrait.php#L208-L218)
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
 
 static · Returns `string`
 
@@ -1118,7 +1135,7 @@ static · Returns `string`
 
 **Throws:** `TypeError`
 
-#### [`blindIndexValue`](../../../src/Traits/ReqTrait.php#L225-L235)
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
 
 static · Returns `string`
 
@@ -1127,7 +1144,7 @@ static · Returns `string`
 - `$blindIndex`: `array|string`
 - `$key`: `?string` = null
 
-#### [`jsonDecode`](../../../src/Traits/ReqTrait.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -1137,7 +1154,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Traits/ReqTrait.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -1147,7 +1164,250 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Traits/ReqTrait.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$data`: `mixed`
+
+**Throws:** `BaseJsonException`
+
+---
+
+## SnapshotTrait
+
+**trait** `FediE2EE\PKDServer\Traits\SnapshotTrait`
+
+**File:** [`src/Traits/SnapshotTrait.php`](../../../src/Traits/SnapshotTrait.php)
+
+**Uses:** `FediE2EE\PKDServer\Traits\ReqTrait`
+
+### Properties
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `$config` | `?FediE2EE\PKDServer\ServerConfig` |  |
+
+### Methods
+
+#### [`time`](../../../src/Traits/ReqTrait.php#L50-L53)
+
+Returns `string`
+
+#### [`canonicalizeActor`](../../../src/Traits/ReqTrait.php#L64-L72)
+
+Returns `string`
+
+**Parameters:**
+
+- `$actor`: `string`
+
+**Throws:** `CacheException`, `CertaintyException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `NetworkException`, `SodiumException`
+
+#### [`error`](../../../src/Traits/ReqTrait.php#L85-L101)
+
+Returns `Psr\Http\Message\ResponseInterface`
+
+**Parameters:**
+
+- `$message`: `string`
+- `$code`: `int` = 400
+
+**Throws:** `BaseJsonException`, `CryptoException`, `DependencyException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
+
+#### [`signResponse`](../../../src/Traits/ReqTrait.php#L139-L161)
+
+Returns `Psr\Http\Message\ResponseInterface`
+
+Implements an RFC 9421 HTTP Message Signature with Ed25519 or ML-DSA-44.
+
+**Parameters:**
+
+- `$response`: `Psr\Http\Message\ResponseInterface`
+
+**Throws:** `CryptoException`, `DependencyException`, `MLDSAInternalException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
+
+#### [`json`](../../../src/Traits/ReqTrait.php#L177-L196)
+
+Returns `Psr\Http\Message\ResponseInterface`
+
+Return a JSON response with HTTP Message Signature (from signResponse())
+
+**Parameters:**
+
+- `$data`: `object|array`
+- `$status`: `int` = 200
+- `$headers`: `array` = []
+
+**Throws:** `DependencyException`, `BaseJsonException`, `CryptoException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
+
+#### [`twig`](../../../src/Traits/ReqTrait.php#L206-L223)
+
+Returns `Psr\Http\Message\ResponseInterface`
+
+**Parameters:**
+
+- `$template`: `string`
+- `$vars`: `array` = []
+- `$headers`: `array` = []
+- `$status`: `int` = 200
+
+**Throws:** `DependencyException`, `LoaderError`, `RuntimeError`, `SyntaxError`
+
+#### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
+
+Returns `FediE2EE\PKDServer\AppCache`
+
+**Parameters:**
+
+- `$namespace`: `string`
+- `$defaultTTL`: `int` = 60
+
+**Throws:** `DependencyException`
+
+#### [`table`](../../../src/Traits/ConfigTrait.php#L56-L80)
+
+Returns `FediE2EE\PKDServer\Table`
+
+**Parameters:**
+
+- `$tableName`: `string`
+
+**Throws:** `CacheException`, `DependencyException`, `TableException`
+
+#### [`injectConfig`](../../../src/Traits/ConfigTrait.php#L110-L113)
+
+Returns `void`
+
+**Parameters:**
+
+- `$config`: `FediE2EE\PKDServer\ServerConfig`
+
+#### [`config`](../../../src/Traits/ConfigTrait.php#L118-L128)
+
+Returns `FediE2EE\PKDServer\ServerConfig`
+
+**Throws:** `DependencyException`
+
+#### [`setWebFinger`](../../../src/Traits/ConfigTrait.php#L133-L137)
+
+Returns `self`
+
+This is intended for mocking in unit tests
+
+**Parameters:**
+
+- `$wf`: `FediE2EE\PKDServer\ActivityPub\WebFinger`
+
+#### [`webfinger`](../../../src/Traits/ConfigTrait.php#L144-L151)
+
+Returns `FediE2EE\PKDServer\ActivityPub\WebFinger`
+
+**Parameters:**
+
+- `$http`: `?GuzzleHttp\Client` = null
+
+**Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
+
+#### [`parseUrlHost`](../../../src/Traits/ConfigTrait.php#L157-L164)
+
+static · Returns `?string`
+
+**Parameters:**
+
+- `$url`: `string`
+
+#### [`assertArray`](../../../src/Traits/ConfigTrait.php#L172-L178)
+
+static · Returns `array`
+
+**Parameters:**
+
+- `$result`: `object|array`
+
+**Throws:** `TypeError`
+
+#### [`assertString`](../../../src/Traits/ConfigTrait.php#L183-L189)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$value`: `mixed`
+
+**Throws:** `TypeError`
+
+#### [`assertStringOrNull`](../../../src/Traits/ConfigTrait.php#L191-L200)
+
+static · Returns `?string`
+
+**Parameters:**
+
+- `$value`: `mixed`
+
+#### [`assertInt`](../../../src/Traits/ConfigTrait.php#L205-L214)
+
+static · Returns `int`
+
+**Parameters:**
+
+- `$value`: `mixed`
+
+**Throws:** `TypeError`
+
+#### [`rowToStringArray`](../../../src/Traits/ConfigTrait.php#L221-L231)
+
+static · Returns `array`
+
+**Parameters:**
+
+- `$row`: `object|array`
+
+**Throws:** `TypeError`
+
+#### [`decryptedString`](../../../src/Traits/ConfigTrait.php#L237-L247)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$row`: `array`
+- `$key`: `string`
+
+**Throws:** `TypeError`
+
+#### [`blindIndexValue`](../../../src/Traits/ConfigTrait.php#L254-L264)
+
+static · Returns `string`
+
+**Parameters:**
+
+- `$blindIndex`: `array|string`
+- `$key`: `?string` = null
+
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
+
+static · Returns `array`
+
+**Parameters:**
+
+- `$json`: `string`
+
+**Throws:** `BaseJsonException`
+
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
+
+static · Returns `stdClass`
+
+**Parameters:**
+
+- `$json`: `string`
+
+**Throws:** `BaseJsonException`
+
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -1169,7 +1429,7 @@ static · Returns `string`
 
 ### Methods
 
-#### [`verifyTOTP`](../../../src/Traits/TOTPTrait.php#L51-L65)
+#### [`verifyTOTP`](../../../src/Traits/TOTPTrait.php#L57-L73)
 
 static · Returns `?int`
 
@@ -1178,8 +1438,9 @@ static · Returns `?int`
 - `$secret`: `string`
 - `$otp`: `string`
 - `$windows`: `int` = 2
+- `$time`: `?int` = null
 
-#### [`generateTOTP`](../../../src/Traits/TOTPTrait.php#L67-L83)
+#### [`generateTOTP`](../../../src/Traits/TOTPTrait.php#L103-L119)
 
 static · Returns `string`
 
@@ -1188,7 +1449,7 @@ static · Returns `string`
 - `$secret`: `string`
 - `$time`: `?int` = null
 
-#### [`ord`](../../../src/Traits/TOTPTrait.php#L88-L92)
+#### [`ord`](../../../src/Traits/TOTPTrait.php#L124-L128)
 
 static · Returns `int`
 
@@ -1198,7 +1459,7 @@ Avoid cache-timing leaks in ord() by using unpack()
 
 - `$chr`: `string`
 
-#### [`throwIfTimeOutsideWindow`](../../../src/Traits/TOTPTrait.php#L157-L166)
+#### [`throwIfTimeOutsideWindow`](../../../src/Traits/TOTPTrait.php#L182-L191)
 
 Returns `void`
 
@@ -1208,7 +1469,7 @@ Returns `void`
 
 **Throws:** `DependencyException`, `ProtocolException`
 
-#### [`jsonDecode`](../../../src/Traits/TOTPTrait.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -1218,7 +1479,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Traits/TOTPTrait.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -1228,7 +1489,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Traits/TOTPTrait.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 
@@ -1238,7 +1499,7 @@ static · Returns `string`
 
 **Throws:** `BaseJsonException`
 
-#### [`assertAllArrayKeysExist`](../../../src/Traits/TOTPTrait.php#L31-L36)
+#### `assertAllArrayKeysExist`
 
 static · Returns `void`
 
@@ -1253,7 +1514,7 @@ It does not return anything.
 
 **Throws:** `InputException`
 
-#### [`allArrayKeysExist`](../../../src/Traits/TOTPTrait.php#L44-L51)
+#### `allArrayKeysExist`
 
 static · Returns `bool`
 
@@ -1266,7 +1527,7 @@ Otherwise, it returns false. This is useful for input validation.
 - `$target`: `array`
 - `...$arrayKeys`: `string`
 
-#### [`assertKeyIsAllowed`](../../../src/Traits/TOTPTrait.php#L59-L70)
+#### `assertKeyIsAllowed`
 
 static · Returns `void`
 
@@ -1281,7 +1542,7 @@ for the Public Key Directory protocol (which is more narrowly focused in what it
 
 **Throws:** `CryptoException`
 
-#### [`constantTimeSelect`](../../../src/Traits/TOTPTrait.php#L85-L102)
+#### `constantTimeSelect`
 
 Returns `string`
 
@@ -1297,7 +1558,7 @@ $result = ClassWithTrait::constantTimeSelect(1, $left, $right); -> $result === $
 
 **Throws:** `CryptoException`
 
-#### [`dos2unix`](../../../src/Traits/TOTPTrait.php#L112-L115)
+#### `dos2unix`
 
 static · Returns `string`
 
@@ -1309,7 +1570,7 @@ This is mostly used for PEM-encoded strings.
 
 - `$in`: `string`
 
-#### [`preAuthEncode`](../../../src/Traits/TOTPTrait.php#L133-L146)
+#### `preAuthEncode`
 
 static · Returns `string`
 
@@ -1321,7 +1582,7 @@ This is an implementation of PAE() from PASETO. It encodes an array of strings i
 
 - `$pieces`: `array`
 
-#### [`sortByKey`](../../../src/Traits/TOTPTrait.php#L153-L161)
+#### `sortByKey`
 
 static · Returns `void`
 
@@ -1333,7 +1594,7 @@ Used for ensuring arrays are sorted before JSON encoding.
 
 - `$arr`: `array`
 
-#### [`LE64`](../../../src/Traits/TOTPTrait.php#L168-L171)
+#### `LE64`
 
 static · Returns `string`
 
@@ -1343,7 +1604,7 @@ Mostly used by preAuthEncode() above. This packs an integer as 8 bytes.
 
 - `$n`: `int`
 
-#### [`stringToByteArray`](../../../src/Traits/TOTPTrait.php#L176-L183)
+#### `stringToByteArray`
 
 Returns `array`
 
@@ -1353,7 +1614,7 @@ Get an array of bytes representing the input string.
 
 - `$str`: `string`
 
-#### [`stripNewlines`](../../../src/Traits/TOTPTrait.php#L191-L225)
+#### `stripNewlines`
 
 static · Returns `string`
 
@@ -1431,7 +1692,7 @@ If multiple are returned (e.g., via FEP-521a), this will cycle through them unti
 
 **Throws:** `CryptoException`, `FetchException`, `InvalidArgumentException`, `SodiumException`
 
-#### [`jsonDecode`](../../../src/Traits/TableRecordTrait.php#L15-L18)
+#### [`jsonDecode`](../../../src/Traits/JsonTrait.php#L15-L18)
 
 static · Returns `array`
 
@@ -1441,7 +1702,7 @@ static · Returns `array`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonDecodeObject`](../../../src/Traits/TableRecordTrait.php#L23-L26)
+#### [`jsonDecodeObject`](../../../src/Traits/JsonTrait.php#L23-L26)
 
 static · Returns `stdClass`
 
@@ -1451,7 +1712,7 @@ static · Returns `stdClass`
 
 **Throws:** `BaseJsonException`
 
-#### [`jsonEncode`](../../../src/Traits/TableRecordTrait.php#L32-L38)
+#### [`jsonEncode`](../../../src/Traits/JsonTrait.php#L32-L38)
 
 static · Returns `string`
 

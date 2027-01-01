@@ -4,13 +4,15 @@ namespace FediE2EE\PKDServer\Meta;
 
 use FediE2EE\PKDServer\Exceptions\DependencyException;
 use FediE2EE\PKD\Crypto\Merkle\Tree;
-use function filter_var;
+use function filter_var, str_ends_with, str_starts_with, strcspn, strlen, substr;
 
 /**
  * Server configuration parameters
  */
 readonly class Params
 {
+    public string $logUrl;
+
     /**
      * These parameters MUST be public and MUST have a default value
      *
@@ -24,8 +26,23 @@ readonly class Params
         public string $cacheKey = '',
         public int $httpCacheTtl = 60,
         public bool $serverAllowsBurnDown = true,
+        ?string $logUrl = null,
     ) {
-        if (!Tree::isHashFunctionAllowed($this->hashAlgo)) {
+        $this->logUrl = $logUrl ?? 'https://' . $hostname;
+        if (!str_starts_with($this->logUrl, 'https://')) {
+            throw new DependencyException('Expected a canonical HTTPS log URL');
+        }
+        if (!filter_var($this->logUrl, FILTER_VALIDATE_URL)) {
+            throw new DependencyException('Expected a canonical HTTPS log URL');
+        }
+        // FILTER_VALIDATE_URL accepts an empty port. Check only the authority.
+        $start = strlen('https://');
+        $length = strcspn($this->logUrl, '/?#', $start);
+        $authority = substr($this->logUrl, $start, $length);
+        if (str_ends_with($authority, ':')) {
+            throw new DependencyException('Expected a canonical HTTPS log URL');
+        }
+        if ($this->hashAlgo !== 'sha256') {
             throw new DependencyException('Disallowed hash algorithm');
         }
         if ($this->otpMaxLife < 2) {
