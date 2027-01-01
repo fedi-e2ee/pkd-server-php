@@ -295,13 +295,13 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 ### Methods
 
-#### [`__construct`](../../../src/RequestHandlers/ActivityPub/Inbox.php#L49-L56)
+#### [`__construct`](../../../src/RequestHandlers/ActivityPub/Inbox.php#L54-L61)
 
 Returns `void`
 
 **Throws:** `TableException`, `DependencyException`, `CacheException`
 
-#### [`handle`](../../../src/RequestHandlers/ActivityPub/Inbox.php#L70-L89)
+#### [`handle`](../../../src/RequestHandlers/ActivityPub/Inbox.php#L77-L109)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -311,9 +311,9 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 - `$request`: `Psr\Http\Message\ServerRequestInterface`
 
-**Throws:** `BaseJsonException`, `CertaintyException`, `CryptoException`, `DependencyException`, `InvalidArgumentException`, `JsonException`, `NotImplementedException`, `SodiumException`
+**Throws:** `BaseJsonException`, `CertaintyException`, `CryptoException`, `DependencyException`, `InvalidArgumentException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`
 
-#### [`getEnabledRateLimits`](../../../src/RequestHandlers/ActivityPub/Inbox.php#L92-L95)
+#### [`getEnabledRateLimits`](../../../src/RequestHandlers/ActivityPub/Inbox.php#L112-L115)
 
 Returns `array`
 

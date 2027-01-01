@@ -25,7 +25,7 @@ Namespace: `FediE2EE\PKDServer\Scheduled`
 
 ### Methods
 
-#### [`__construct`](../../../src/Scheduled/ASQueue.php#L58-L67)
+#### [`__construct`](../../../src/Scheduled/ASQueue.php#L65-L74)
 
 Returns `void`
 
@@ -35,15 +35,9 @@ Returns `void`
 
 **Throws:** `CertaintyException`, `DependencyException`, `SodiumException`
 
-#### [`run`](../../../src/Scheduled/ASQueue.php#L79-L114)
+#### [`run`](../../../src/Scheduled/ASQueue.php#L76-L103)
 
 Returns `void`
-
-ASQueue::run() is a very dumb method.
-
-All this method does is grab the unprocessed messages, order them, decode them, and then pass them onto Protocol::process(). The logic is entirely contained to Protocol and the Table classes.
-
-**Throws:** `DependencyException`
 
 #### [`appCache`](../../../src/Traits/ConfigTrait.php#L46-L49)
 

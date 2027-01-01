@@ -4108,7 +4108,7 @@ Returns `void`
 
 **Throws:** `DependencyException`
 
-#### [`handle`](../../../src/RequestHandlers/Api/Revoke.php#L79-L132)
+#### [`handle`](../../../src/RequestHandlers/Api/Revoke.php#L79-L136)
 
 Returns `Psr\Http\Message\ResponseInterface`
 
@@ -4120,7 +4120,7 @@ Returns `Psr\Http\Message\ResponseInterface`
 
 **Throws:** `BaseJsonException`, `CacheException`, `ConcurrentException`, `CryptoException`, `DependencyException`, `GuzzleException`, `InvalidArgumentException`, `MLDSAInternalException`, `NotImplementedException`, `PQCryptoCompatException`, `RandomException`, `SodiumException`, `TableException`
 
-#### [`getEnabledRateLimits`](../../../src/RequestHandlers/Api/Revoke.php#L135-L138)
+#### [`getEnabledRateLimits`](../../../src/RequestHandlers/Api/Revoke.php#L139-L142)
 
 Returns `array`
 
