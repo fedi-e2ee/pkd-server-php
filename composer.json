@@ -17,10 +17,11 @@
   "type": "project",
   "require": {
     "php": "^8.4",
+    "ext-curl": "*",
     "ext-pdo": "*",
     "ext-json": "*",
     "ext-sodium": "*",
-    "fedi-e2ee/pkd-crypto": "dev-spec-updates",
+    "fedi-e2ee/pkd-crypto": "^0.45|^1",
     "fedi-e2ee/pkd-extensions": "^0.2|^1",
     "guzzlehttp/guzzle": "^7",
     "laminas/laminas-diactoros": "^3",
@@ -38,8 +39,7 @@
     "psr/http-message": "^2",
     "psr/simple-cache": "^3",
     "twig/twig": "^3",
-    "ulrichsg/getopt-php": "^4",
-    "ext-curl": "*"
+    "ulrichsg/getopt-php": "^4"
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3.5",
